@@ -193,11 +193,51 @@ class _HomeScreenState extends State<HomeScreen> {
                 future: supabase.from('categories').select('id,name_ar').eq('is_active', true).order('sort_order').limit(10),
                 builder: (context, cs) {
                   if (!cs.hasData) return const Center(child: SizedBox(height: 24, width: 24, child: CircularProgressIndicator(strokeWidth: 2)));
-                  return ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: cs.data!.map((c) =>
-                    SizedBox(width: 88, child: InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CategoryAdsScreen(category: c))),
-                      child: Column(children: [Container(width: 58, height: 58, decoration: BoxDecoration(color: const Color(0xFFE3F3F0), borderRadius: BorderRadius.circular(18)),
-                        child: Icon(categoryIcon('${c['name_ar']}'), color: green, size: 29)), const SizedBox(height: 7),
-                        Text('${c['name_ar']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))]))) .toList());
+                  final categoryWidgets = cs.data!.map<Widget>((c) {
+                    return SizedBox(
+                      width: 88,
+                      child: InkWell(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => CategoryAdsScreen(category: c),
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            Container(
+                              width: 58,
+                              height: 58,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE3F3F0),
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Icon(
+                                categoryIcon('${c['name_ar']}'),
+                                color: green,
+                                size: 29,
+                              ),
+                            ),
+                            const SizedBox(height: 7),
+                            Text(
+                              '${c['name_ar']}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList();
+                  return ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    children: categoryWidgets,
+                  );
                 })),
               Padding(padding: const EdgeInsets.fromLTRB(16, 18, 16, 8), child: Row(children: [
                 const Expanded(child: Text('أحدث الإعلانات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
