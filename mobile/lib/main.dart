@@ -1,8 +1,7 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 final supabase = Supabase.instance.client;
@@ -388,24 +387,4 @@ class ProfileScreen extends StatelessWidget {
         ListTile(leading:const CircleAvatar(child:Icon(Icons.person)),title:Text(user?.phone??'حساب سوقنا'),subtitle:const Text('عضو في سوقنا')),
         const Divider(),
         ListTile(leading:const Icon(Icons.list_alt),title:const Text('إعلاناتي'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const MyAdsScreen()))),
-        ListTile(leading:const Icon(Icons.logout),title:const Text('تسجيل الخروج'),onTap:()async{await supabase.auth.signOut();if(context.mounted)Navigator.pushAndRemoveUntil(context,MaterialPageRoute(builder:(_)=>const PhoneLoginScreen()),(_)=>false);}),
-      ]),
-    );
-  }
-}
-class MyAdsScreen extends StatelessWidget {
-  const MyAdsScreen({super.key});
-  @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const Text('إعلاناتي')),
-    body:FutureBuilder<List<Map<String,dynamic>>>(
-      future:supabase.from('ads').select().eq('seller_id',supabase.auth.currentUser!.id).order('created_at',ascending:false),
-      builder:(context,s){
-        if(!s.hasData)return const Center(child:CircularProgressIndicator());
-        return ListView(children:s.data!.map((a)=>ListTile(
-          title:Text('${a['title']}'),
-          subtitle:Text('الحالة: ${a['status']}'),
-          trailing:Text('${a['price']??'—'}'),
-        )).toList());
-      }),
-  );
-}
+        ListTile(leading:const Icon(Icons.logout),title:const Text('تسجيل الخروج'),onTap:()async{await supabase.auth.signOut();if(context.mounted)Navigator.pushAndRemoveU
