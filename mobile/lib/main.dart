@@ -133,6 +133,21 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override State<HomeScreen> createState() => _HomeScreenState();
 }
+
+IconData categoryIcon(String? name) {
+  final n = (name ?? '').toLowerCase();
+  if (n.contains('سيار') || n.contains('مركب')) return Icons.directions_car_filled_outlined;
+  if (n.contains('عقار') || n.contains('منزل') || n.contains('بيوت')) return Icons.home_work_outlined;
+  if (n.contains('موبايل') || n.contains('هاتف') || n.contains('الكترون')) return Icons.devices_other;
+  if (n.contains('أثاث') || n.contains('اثاث') || n.contains('منزل')) return Icons.chair_outlined;
+  if (n.contains('ملابس') || n.contains('أزياء') || n.contains('ازياء')) return Icons.checkroom_outlined;
+  if (n.contains('وظائف') || n.contains('عمل')) return Icons.work_outline;
+  if (n.contains('حيوان') || n.contains('طيور')) return Icons.pets_outlined;
+  if (n.contains('رياض')) return Icons.sports_soccer_outlined;
+  if (n.contains('خدم')) return Icons.handyman_outlined;
+  return Icons.category_outlined;
+}
+
 class _HomeScreenState extends State<HomeScreen> {
   final search = TextEditingController();
   Future<List<Map<String,dynamic>>> load() async {
@@ -145,23 +160,52 @@ class _HomeScreenState extends State<HomeScreen> {
       ('${r['title']} ${r['description']}').toLowerCase().contains(term.toLowerCase())).toList();
   }
   @override Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('سوقنا | SOUQNA'), actions: [
-      IconButton(icon: const Icon(Icons.refresh), onPressed: () => setState(() {}))
+    appBar: AppBar(title: const Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.storefront, color: green), SizedBox(width: 8), Text('سوقنا')
+    ]), actions: [
+      IconButton(tooltip: 'تحديث', icon: const Icon(Icons.refresh), onPressed: () => setState(() {})),
+      IconButton(tooltip: 'الإشعارات', icon: const Icon(Icons.notifications_none), onPressed: () => snack(context, 'لا توجد إشعارات جديدة')),
     ]),
     body: Column(children: [
-      Padding(padding: const EdgeInsets.all(12), child: TextField(controller: search,
-        onSubmitted: (_) => setState(() {}),
-        decoration: InputDecoration(hintText: 'ابحث عن منتج أو سيارة أو عقار...',
-          prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)))),
       Expanded(child: FutureBuilder<List<Map<String,dynamic>>>(
         future: load(), builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snap.hasError) return Center(child: Text('تعذر تحميل الإعلانات: ${snap.error}'));
+          if (snap.hasError) return Center(child: Padding(padding: const EdgeInsets.all(20), child: Text('تعذر تحميل الإعلانات: ${snap.error}')));
           final ads = snap.data ?? [];
-          if (ads.isEmpty) return const Center(child: Text('لا توجد إعلانات حالياً'));
-          return RefreshIndicator(onRefresh: () async => setState(() {}),
-            child: ListView.builder(itemCount: ads.length, itemBuilder: (_, i) => AdCard(ad: ads[i])));
+          return RefreshIndicator(onRefresh: () async => setState(() {}), child: ListView(
+            padding: const EdgeInsets.only(bottom: 90), children: [
+              Container(margin: const EdgeInsets.fromLTRB(12, 8, 12, 12), padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(color: green, borderRadius: BorderRadius.circular(20)),
+                child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('كل ما تحتاجه.. أقرب إليك', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.bold)),
+                  SizedBox(height: 5), Text('تسوّق، بيع، واكتشف عروض منطقتك', style: TextStyle(color: Colors.white70)),
+                ])),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: TextField(controller: search,
+                onSubmitted: (_) => setState(() {}),
+                decoration: InputDecoration(hintText: 'ابحث عن منتج أو سيارة أو عقار...',
+                  prefixIcon: const Icon(Icons.search, color: green), suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => setState(() {})),
+                  filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)))),
+              Padding(padding: const EdgeInsets.fromLTRB(16, 20, 16, 10), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                const Text('تسوّق حسب القسم', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                TextButton(onPressed: () { final shell = context.findAncestorStateOfType<_MainShellState>(); shell?.setState(() => shell.index = 1); }, child: const Text('كل الأقسام')),
+              ])),
+              SizedBox(height: 112, child: FutureBuilder<List<Map<String,dynamic>>>(
+                future: supabase.from('categories').select('id,name_ar').eq('is_active', true).order('sort_order').limit(10),
+                builder: (context, cs) {
+                  if (!cs.hasData) return const Center(child: SizedBox(height: 24, width: 24, child: CircularProgressIndicator(strokeWidth: 2)));
+                  return ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: cs.data!.map((c) =>
+                    SizedBox(width: 88, child: InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CategoryAdsScreen(category: c))),
+                      child: Column(children: [Container(width: 58, height: 58, decoration: BoxDecoration(color: const Color(0xFFE3F3F0), borderRadius: BorderRadius.circular(18)),
+                        child: Icon(categoryIcon('${c['name_ar']}'), color: green, size: 29)), const SizedBox(height: 7),
+                        Text('${c['name_ar']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))]))) .toList());
+                })),
+              Padding(padding: const EdgeInsets.fromLTRB(16, 18, 16, 8), child: Row(children: [
+                const Expanded(child: Text('أحدث الإعلانات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                Text('${ads.length} إعلان', style: const TextStyle(color: Colors.black54)),
+              ])),
+              if (ads.isEmpty) const Padding(padding: EdgeInsets.all(36), child: Column(children: [Icon(Icons.inventory_2_outlined, size: 52, color: Colors.black26), SizedBox(height: 10), Text('لا توجد إعلانات حالياً')]))
+              else ...ads.map((a) => AdCard(ad: a)),
+            ]));
         })),
     ]),
   );
@@ -185,19 +229,29 @@ class AdCard extends StatelessWidget {
 class CategoriesScreen extends StatelessWidget {
   const CategoriesScreen({super.key});
   @override Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('الأقسام')),
+    appBar: AppBar(title: const Text('كل الأقسام')),
     body: FutureBuilder<List<Map<String,dynamic>>>(
       future: supabase.from('categories').select('id,name_ar').eq('is_active', true).order('sort_order'),
       builder: (context,s) {
-        if (!s.hasData) return const Center(child: CircularProgressIndicator());
-        final rows = s.data!;
-        return ListView(children: rows.map((c) => ListTile(
-          leading: const Icon(Icons.category, color: green), title: Text('${c['name_ar']}'),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CategoryAdsScreen(category: c))),
-        )).toList());
+        if (s.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (s.hasError) return Center(child: Text('تعذر تحميل الأقسام: ${s.error}'));
+        final rows = s.data ?? [];
+        if (rows.isEmpty) return const Center(child: Text('لا توجد أقسام مضافة حالياً'));
+        return GridView.builder(padding: const EdgeInsets.all(14), itemCount: rows.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: .92),
+          itemBuilder: (context, i) { final c = rows[i]; return Card(elevation: 0, color: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFFE8EFED))),
+            child: InkWell(borderRadius: BorderRadius.circular(18), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CategoryAdsScreen(category: c))),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Container(width: 58, height: 58, decoration: BoxDecoration(color: const Color(0xFFE3F3F0), borderRadius: BorderRadius.circular(18)),
+                  child: Icon(categoryIcon('${c['name_ar']}'), color: green, size: 30)),
+                const SizedBox(height: 10), Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: Text('${c['name_ar']}', textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+              ])));
+          });
       }),
   );
 }
+
 class CategoryAdsScreen extends StatelessWidget {
   final Map<String,dynamic> category;
   const CategoryAdsScreen({super.key, required this.category});
