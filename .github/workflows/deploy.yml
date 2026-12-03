@@ -1,4 +1,4 @@
-name: Deploy admin to Pages
+name: Deploy app and admin to Pages
 
 on:
   push:
@@ -19,19 +19,38 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build app (web)
+        working-directory: mobile
+        run: |
+          flutter create . --platforms=web --project-name souqna
+          flutter pub get
+          flutter build web --release --base-href /SOUQNA/ \
+            --dart-define=SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL }} \
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install
+
+      - name: Build admin
         working-directory: admin
-      - run: npx vite build --base=/SOUQNA/
-        working-directory: admin
+        run: |
+          npm install
+          npx vite build --base=/SOUQNA/admin/
+          mkdir -p ../mobile/build/web/admin
+          cp -r dist/* ../mobile/build/web/admin/
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: admin/dist
+          path: mobile/build/web
 
   deploy:
     needs: build
