@@ -2307,6 +2307,121 @@ class CategoryAdsScreen extends StatelessWidget {
 
 // ───────────────────────── تفاصيل الإعلان ─────────────────────────
 
+/// معرض صور الإعلان: الصورة تنعرض كاملة بدون قص، والضغط عليها يفتحها بملء الشاشة.
+class AdImageGallery extends StatefulWidget {
+  const AdImageGallery({super.key, required this.images});
+  final List<Uint8List> images;
+
+  @override
+  State<AdImageGallery> createState() => _AdImageGalleryState();
+}
+
+class _AdImageGalleryState extends State<AdImageGallery> {
+  int page = 0;
+
+  void openFull(int index) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FullImageViewer(images: widget.images, index: index),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+        children: [
+          Positioned.fill(
+            child: Container(color: const Color(0xFFEDEAF8)),
+          ),
+          PageView.builder(
+            itemCount: widget.images.length,
+            onPageChanged: (i) => setState(() => page = i),
+            itemBuilder: (_, i) => GestureDetector(
+              onTap: () => openFull(i),
+              child: Image.memory(widget.images[i], fit: BoxFit.contain),
+            ),
+          ),
+          if (widget.images.length > 1)
+            Positioned(
+              bottom: 10,
+              left: 0,
+              right: 0,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var i = 0; i < widget.images.length; i++)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: i == page ? 18 : 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: i == page ? primary : Colors.black26,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          PositionedDirectional(
+            top: 10,
+            end: 10,
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: const BoxDecoration(
+                color: Colors.black38,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.zoom_out_map_rounded,
+                  size: 18, color: Colors.white),
+            ),
+          ),
+        ],
+      );
+}
+
+/// عرض الصورة بملء الشاشة مع تكبير بالأصبعين.
+class FullImageViewer extends StatefulWidget {
+  const FullImageViewer({super.key, required this.images, this.index = 0});
+  final List<Uint8List> images;
+  final int index;
+
+  @override
+  State<FullImageViewer> createState() => _FullImageViewerState();
+}
+
+class _FullImageViewerState extends State<FullImageViewer> {
+  late final PageController ctl = PageController(initialPage: widget.index);
+
+  @override
+  void dispose() {
+    ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          elevation: 0,
+        ),
+        body: PageView.builder(
+          controller: ctl,
+          itemCount: widget.images.length,
+          itemBuilder: (_, i) => InteractiveViewer(
+            minScale: 1,
+            maxScale: 5,
+            child: Center(
+              child: Image.memory(widget.images[i], fit: BoxFit.contain),
+            ),
+          ),
+        ),
+      );
+}
+
 class AdDetailsScreen extends StatefulWidget {
   const AdDetailsScreen({super.key, required this.ad});
   final Json ad;
@@ -2445,13 +2560,10 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
         padding: const EdgeInsets.only(bottom: 24),
         children: [
           SizedBox(
-            height: 240,
+            height: hasImg ? 320 : 240,
             child: hasImg
-                ? PageView(
-                    children: [
-                      for (final b in images)
-                        Image.memory(b as Uint8List, fit: BoxFit.cover),
-                    ],
+                ? AdImageGallery(
+                    images: [for (final b in images) b as Uint8List],
                   )
                 : Container(
                     decoration: BoxDecoration(
