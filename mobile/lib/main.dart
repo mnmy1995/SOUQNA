@@ -336,6 +336,13 @@ const Map<String, String> _en = {
   'تبرع للتطبيق': 'Donate to the app',
   'ادعم سوقنا': 'Support Souqna',
   'شحن المحفظة': 'Top up wallet',
+  'حذف الحساب': 'Delete account',
+  'تم تسجيل الخروج': 'Logged out',
+  'تم حذف حسابك': 'Your account was deleted',
+  'متأكد تريد تسجيل الخروج؟': 'Are you sure you want to log out?',
+  'راح ينحذف حسابك وإعلاناتك ورصيدك نهائياً. ما تقدر ترجعهم.': 'Your account, ads and balance will be permanently deleted. This cannot be undone.',
+  'وضع تجريبي: ما يتم سحب أي مبلغ فعلي': 'Demo mode: no real money is charged',
+  'خروج': 'Log out',
   'تعديل الإعلان': 'Edit ad',
   'مسح الإعلان': 'Delete ad',
   'تعديل': 'Edit',
@@ -423,10 +430,11 @@ class LocalProfile {
   static String name = '';
   static DateTime? nameChangedAt;
   static Uint8List? avatar;
-  static int points = 100;
+  static int points = 0;
 
   static void load(SharedPreferences? p) {
     if (p == null) return;
+    points = p.getInt('lp_points') ?? 0;
     name = p.getString('lp_name') ?? '';
     final at = p.getString('lp_name_at');
     nameChangedAt = at == null ? null : DateTime.tryParse(at);
@@ -446,6 +454,25 @@ class LocalProfile {
     if (at != null) p.setString('lp_name_at', at.toIso8601String());
     final av = avatar;
     if (av != null) p.setString('lp_avatar', base64Encode(av));
+    p.setInt('lp_points', points);
+  }
+
+  /// تسجيل خروج تجريبي: يمسح الاسم والصورة فقط.
+  static void clearIdentity() {
+    name = '';
+    nameChangedAt = null;
+    avatar = null;
+    final p = Store._p;
+    p?.remove('lp_name');
+    p?.remove('lp_name_at');
+    p?.remove('lp_avatar');
+  }
+
+  /// حذف حساب تجريبي: يمسح كل شي بما فيه الرصيد.
+  static void clearAll() {
+    clearIdentity();
+    points = 0;
+    Store._p?.remove('lp_points');
   }
 }
 
@@ -1212,6 +1239,7 @@ class Repo {
         throw Exception('NOT_ENOUGH_POINTS');
       }
       LocalProfile.points -= amount;
+      LocalProfile.save();
       return LocalProfile.points;
     }
     final r = await supabase.rpc(
@@ -1230,7 +1258,26 @@ class Repo {
   /// شحن المحفظة بالبطاقة. لازم بوابة دفع حقيقية، وبعد نجاح الدفع تنضاف النقاط
   /// (المبلغ ÷ kPointValueIQD) من السيرفر مو من التطبيق.
   static Future<void> topUpByCard(int amountIQD) async {
+    if (kSkipLogin) {
+      // وضع تجريبي: يضيف النقاط محلياً بدون أي سحب حقيقي
+      LocalProfile.points += amountIQD ~/ kPointValueIQD;
+      LocalProfile.save();
+      return;
+    }
     throw Exception('GATEWAY_NOT_CONNECTED');
+  }
+
+  /// حذف الحساب. بالنسخة الحقيقية يستدعي الدالة delete_my_account (migration 005).
+  static Future<void> deleteAccount() async {
+    if (kSkipLogin) {
+      Demo.ads.removeWhere((a) => a['seller_id'] == 'me');
+      favs.clear();
+      LocalProfile.clearAll();
+      return;
+    }
+    await supabase.rpc('delete_my_account');
+    await supabase.auth.signOut();
+    favs.clear();
   }
 
   static Future<int> promoteAd(Json ad, int days, int cost) async {
@@ -1239,6 +1286,7 @@ class Repo {
         throw Exception('NOT_ENOUGH_POINTS');
       }
       LocalProfile.points -= cost;
+      LocalProfile.save();
       final cur = DateTime.tryParse('${ad['promoted_until']}');
       final start =
           (cur != null && cur.isAfter(DateTime.now())) ? cur : DateTime.now();
@@ -3658,6 +3706,7 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   late Future<Json> future;
+  int walletKey = 0;
 
   @override
   void initState() {
@@ -3665,7 +3714,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     future = Repo.profile();
   }
 
-  void reload() => setState(() => future = Repo.profile());
+  void reload() => setState(() {
+    walletKey++;
+    future = Repo.profile();
+  });
 
   Widget tile(IconData icon, String text, VoidCallback onTap,
       {Color? color, String? subtitle}) =>
@@ -3763,10 +3815,66 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Future<bool> askConfirm(String title, String msg, String okLabel) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(msg),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: Text(okLabel),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> logout() async {
-    await supabase.auth.signOut();
-    Repo.favs.clear();
-    if (mounted) reload();
+    if (!await askConfirm(
+        'تسجيل الخروج', 'متأكد تريد تسجيل الخروج؟', 'خروج')) {
+      return;
+    }
+    try {
+      if (kSkipLogin) {
+        LocalProfile.clearIdentity();
+      } else {
+        await supabase.auth.signOut();
+      }
+      Repo.favs.clear();
+      if (mounted) {
+        reload();
+        snack(context, 'تم تسجيل الخروج');
+      }
+    } catch (e) {
+      if (mounted) snack(context, 'تعذر تسجيل الخروج: $e');
+    }
+  }
+
+  Future<void> deleteAccount() async {
+    if (!await askConfirm(
+      'حذف الحساب',
+      'راح ينحذف حسابك وإعلاناتك ورصيدك نهائياً. ما تقدر ترجعهم.',
+      'حذف الحساب',
+    )) {
+      return;
+    }
+    try {
+      await Repo.deleteAccount();
+      if (mounted) {
+        reload();
+        snack(context, 'تم حذف حسابك');
+      }
+    } catch (e) {
+      if (mounted) snack(context, 'تعذر حذف الحساب: $e');
+    }
   }
 
   @override
@@ -3784,7 +3892,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onFavorites: () => openFavorites(context),
           ),
           const SizedBox(height: 4),
-          const PointsWalletCard(),
+          PointsWalletCard(key: ValueKey(walletKey)),
           const SizedBox(height: 14),
           Container(
             margin: const EdgeInsets.symmetric(horizontal: 12),
@@ -3837,7 +3945,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
           ),
-          if (!kSkipLogin && Repo.loggedIn) ...[
+          if (kSkipLogin || Repo.loggedIn) ...[
             const SizedBox(height: 12),
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 12),
@@ -3845,8 +3953,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: tile(Icons.logout, 'تسجيل الخروج', logout,
-                  color: Colors.red),
+              child: Column(
+                children: [
+                  tile(Icons.logout, 'تسجيل الخروج', logout,
+                      color: accent),
+                  const Divider(height: 1),
+                  tile(Icons.delete_forever_outlined, 'حذف الحساب',
+                      deleteAccount,
+                      color: Colors.red),
+                ],
+              ),
             ),
           ],
         ],
@@ -4461,6 +4577,18 @@ class _DonateSheetState extends State<DonateSheet> {
             ],
           ),
           const SizedBox(height: 8),
+          if (kSkipLogin && widget.topUp)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  Icon(Icons.science_outlined, size: 15, color: accent),
+                  SizedBox(width: 6),
+                  Text('وضع تجريبي: ما يتم سحب أي مبلغ فعلي',
+                      style: TextStyle(fontSize: 12, color: accent)),
+                ],
+              ),
+            ),
           Row(
             children: const [
               Icon(Icons.lock_outline_rounded, size: 15, color: Colors.black45),
