@@ -406,6 +406,26 @@ const Map<String, String> _en = {
   'اكتب استفسارك أو مشكلتك وفريق الدعم يرد عليك هنا': 'Write your question or problem and the support team will reply here',
   'اكتب رسالتك للدعم...': 'Write your message to support...',
   'وضع التجربة: الرسائل محلية ولا تصل للإدارة بعد': 'Demo mode: messages are local and do not reach the admin yet',
+  'ما عندك تذاكر. إذا عندك مشكلة أو استفسار افتح تذكرة جديدة': 'You have no tickets. Open a new ticket if you have a problem or question',
+  'فتح تذكرة جديدة': 'Open a new ticket',
+  'تذكرة': 'Ticket',
+  'التذكرة': 'Ticket',
+  'مفتوحة': 'Open',
+  'مغلقة': 'Closed',
+  'رد الدعم': 'Support replied',
+  'بانتظار رد الدعم': 'Waiting for support',
+  'صورة المشكلة (اختياري)': 'Screenshot of the problem (optional)',
+  'اضغط لإضافة صورة': 'Tap to add a photo',
+  'وصف المشكلة': 'Describe the problem',
+  'اكتب مشكلتك بالتفصيل...': 'Describe your problem in detail...',
+  'اكتب وصف المشكلة': 'Please describe the problem',
+  'إرسال للدعم': 'Send to support',
+  'إغلاق التذكرة': 'Close ticket',
+  'تم إغلاق التذكرة': 'Ticket closed',
+  'هل انحلت مشكلتك؟ بعد الإغلاق ما تكدر ترسل رسائل جديدة بهذي التذكرة.': 'Is your problem solved? After closing you cannot send new messages on this ticket.',
+  'هذي التذكرة مغلقة. إذا عندك مشكلة جديدة افتح تذكرة جديدة': 'This ticket is closed. Open a new ticket for a new problem',
+  'إرفاق صورة': 'Attach photo',
+  'تعذر تحميل التذاكر': 'Could not load tickets',
 };
 
 // ───────────────────────── تخزين محلي (لغة + ملف شخصي تجريبي) ─────────────────────────
@@ -1444,35 +1464,148 @@ class Repo {
     return (r as num).toInt();
   }
 
-  // ── الدعم ──
+  // ── الدعم (تذاكر) ──
 
-  static final List<Json> _supportDemo = [];
+  static final List<Json> _ticketsDemo = [];
+  static final Map<String, List<Json>> _ticketMsgsDemo = {};
+  static final Map<String, String> _signedCache = {};
 
-  static Future<List<Json>> supportMessages() async {
-    if (kSkipLogin) return List<Json>.from(_supportDemo);
+  static Future<List<Json>> myTickets() async {
+    if (kSkipLogin) return List<Json>.from(_ticketsDemo.reversed);
+    final rows = await supabase
+        .from('support_tickets')
+        .select('id,subject,status,last_from_admin,created_at,updated_at')
+        .eq('user_id', myId)
+        .order('updated_at', ascending: false);
+    final list = List<Json>.from(rows);
+    // المفتوحة أولاً ثم المغلقة
+    list.sort((a, b) {
+      final ao = a['status'] == 'open' ? 0 : 1;
+      final bo = b['status'] == 'open' ? 0 : 1;
+      if (ao != bo) return ao - bo;
+      return '${b['updated_at']}'.compareTo('${a['updated_at']}');
+    });
+    return list;
+  }
+
+  static Future<List<Json>> ticketMessages(String ticketId) async {
+    if (kSkipLogin) return List<Json>.from(_ticketMsgsDemo[ticketId] ?? []);
     final rows = await supabase
         .from('support_messages')
-        .select('id,sender_id,from_admin,body,sent_at')
-        .eq('user_id', myId)
+        .select('id,from_admin,body,image_path,sent_at')
+        .eq('ticket_id', ticketId)
         .order('sent_at', ascending: true);
     return List<Json>.from(rows);
   }
 
-  static Future<void> sendSupport(String body) async {
+  static Future<Json> ticketById(String ticketId) async {
     if (kSkipLogin) {
-      _supportDemo.add({
+      return _ticketsDemo.firstWhere((t) => t['id'] == ticketId);
+    }
+    final row = await supabase
+        .from('support_tickets')
+        .select('id,subject,status,last_from_admin,created_at,updated_at')
+        .eq('id', ticketId)
+        .single();
+    return Json.from(row);
+  }
+
+  /// يفتح تذكرة جديدة مع أول رسالة (وصورة اختيارية) ويرجع التذكرة.
+  static Future<Json> createTicket(
+    String body, {
+    Uint8List? image,
+    String ext = 'jpg',
+  }) async {
+    final subject = body.length > 60 ? body.substring(0, 60) : body;
+    if (kSkipLogin) {
+      final t = <String, dynamic>{
+        'id': 'demo_${DateTime.now().microsecondsSinceEpoch}',
+        'subject': subject,
+        'status': 'open',
+        'last_from_admin': false,
+        'created_at': DateTime.now().toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+      };
+      _ticketsDemo.add(t);
+      _ticketMsgsDemo['${t['id']}'] = [];
+      await sendTicketMessage('${t['id']}', body, image: image, ext: ext);
+      return t;
+    }
+    final row = await supabase
+        .from('support_tickets')
+        .insert({'user_id': myId, 'subject': subject, 'status': 'open'})
+        .select('id,subject,status,last_from_admin,created_at,updated_at')
+        .single();
+    final t = Json.from(row);
+    try {
+      await sendTicketMessage('${t['id']}', body, image: image, ext: ext);
+    } catch (e) {
+      // لا نترك تذكرة فارغة إذا فشل الإرسال
+      try {
+        await supabase.from('support_tickets').delete().eq('id', t['id']);
+      } catch (_) {}
+      rethrow;
+    }
+    return t;
+  }
+
+  static Future<void> sendTicketMessage(
+    String ticketId,
+    String body, {
+    Uint8List? image,
+    String ext = 'jpg',
+  }) async {
+    final text = body.trim().isEmpty ? '📷 صورة' : body.trim();
+    if (kSkipLogin) {
+      (_ticketMsgsDemo[ticketId] ??= []).add({
         'from_admin': false,
-        'body': body,
+        'body': text,
         'sent_at': DateTime.now().toIso8601String(),
       });
       return;
     }
+    String? path;
+    if (image != null) {
+      final mime = ext == 'png' ? 'image/png' : 'image/jpeg';
+      path = '$myId/${DateTime.now().microsecondsSinceEpoch}.$ext';
+      await supabase.storage.from('support-images').uploadBinary(
+            path,
+            image,
+            fileOptions: FileOptions(contentType: mime),
+          );
+    }
     await supabase.from('support_messages').insert({
+      'ticket_id': ticketId,
       'user_id': myId,
       'sender_id': myId,
       'from_admin': false,
-      'body': body,
+      'body': text,
+      if (path != null) 'image_path': path,
     });
+  }
+
+  static Future<void> closeTicket(String ticketId) async {
+    if (kSkipLogin) {
+      for (final t in _ticketsDemo) {
+        if (t['id'] == ticketId) t['status'] = 'closed';
+      }
+      return;
+    }
+    await supabase
+        .from('support_tickets')
+        .update({'status': 'closed'})
+        .eq('id', ticketId)
+        .eq('user_id', myId);
+  }
+
+  static Future<String?> supportImageUrl(String path) async {
+    if (kSkipLogin) return null;
+    final cached = _signedCache[path];
+    if (cached != null) return cached;
+    final url =
+        await supabase.storage.from('support-images').createSignedUrl(path, 3600);
+    _signedCache[path] = url;
+    return url;
   }
 }
 
@@ -5972,8 +6105,27 @@ class _PromoteSheetState extends State<PromoteSheet> {
   }
 }
 
-// ───────────────────────── المساعدة والدعم ─────────────────────────
+// ───────────────────────── المساعدة والدعم (تذاكر) ─────────────────────────
 
+Future<PickedAvatar?> pickSupportImage(BuildContext context) async {
+  try {
+    final x = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 80,
+    );
+    if (x == null) return null;
+    final bytes = await x.readAsBytes();
+    final ext = x.name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+    return PickedAvatar(bytes, ext);
+  } catch (e) {
+    if (context.mounted) snack(context, 'تعذر اختيار الصور: $e');
+    return null;
+  }
+}
+
+/// قائمة تذاكر المستخدم.
 class SupportScreen extends StatefulWidget {
   const SupportScreen({super.key});
 
@@ -5982,9 +6134,350 @@ class SupportScreen extends StatefulWidget {
 }
 
 class _SupportScreenState extends State<SupportScreen> {
+  List<Json> tickets = <Json>[];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final t = await Repo.myTickets();
+      if (mounted) setState(() => tickets = t);
+    } catch (e) {
+      debugPrint('tickets load error: $e');
+      if (mounted && tickets.isEmpty) snack(context, 'تعذر تحميل التذاكر: $e');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> openNew() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const NewTicketScreen()),
+    );
+    await load();
+  }
+
+  Future<void> openTicket(Json t) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => TicketScreen(ticket: t)),
+    );
+    await load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('المساعدة والدعم')),
+      body: Column(
+        children: [
+          Expanded(
+            child: loading
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: load,
+                    child: tickets.isEmpty
+                        ? ListView(
+                            children: const [
+                              SizedBox(height: 80),
+                              EmptyState(
+                                icon: Icons.support_agent_rounded,
+                                text:
+                                    'ما عندك تذاكر. إذا عندك مشكلة أو استفسار افتح تذكرة جديدة',
+                              ),
+                            ],
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.all(12),
+                            itemCount: tickets.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (_, i) => ticketCard(tickets[i]),
+                          ),
+                  ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton.icon(
+                  onPressed: openNew,
+                  icon: const Icon(Icons.add_comment_rounded),
+                  label: const Text('فتح تذكرة جديدة'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: primary,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget ticketCard(Json t) {
+    final open = t['status'] == 'open';
+    final adminReplied = t['last_from_admin'] == true;
+    final subject = '${t['subject'] ?? ''}'.trim();
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => openTicket(t),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    subject.isEmpty ? 'تذكرة' : subject,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      statusChip(open),
+                      const SizedBox(width: 8),
+                      if (open)
+                        Text(
+                          adminReplied ? 'رد الدعم' : 'بانتظار رد الدعم',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: adminReplied
+                                ? const Color(0xFF16A34A)
+                                : Colors.black45,
+                          ),
+                        ),
+                      const Spacer(),
+                      Text(
+                        timeAgo(t['updated_at']),
+                        style: const TextStyle(
+                            fontSize: 11.5, color: Colors.black45),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Icon(Icons.chevron_left, color: Colors.black38),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget statusChip(bool open) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: open ? const Color(0xFFDCFCE7) : const Color(0xFFE5E7EB),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        open ? 'مفتوحة' : 'مغلقة',
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.bold,
+          color: open ? const Color(0xFF166534) : Colors.black54,
+        ),
+      ),
+    );
+
+/// فتح تذكرة جديدة: صورة المشكلة (اختيارية) + وصف المشكلة.
+class NewTicketScreen extends StatefulWidget {
+  const NewTicketScreen({super.key});
+
+  @override
+  State<NewTicketScreen> createState() => _NewTicketScreenState();
+}
+
+class _NewTicketScreenState extends State<NewTicketScreen> {
   final input = TextEditingController();
+  PickedAvatar? image;
+  bool sending = false;
+
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  Future<void> pick() async {
+    final p = await pickSupportImage(context);
+    if (p != null && mounted) setState(() => image = p);
+  }
+
+  Future<void> submit() async {
+    final text = input.text.trim();
+    if (text.length < 5) {
+      snack(context, 'اكتب وصف المشكلة');
+      return;
+    }
+    setState(() => sending = true);
+    try {
+      final t = await Repo.createTicket(
+        text,
+        image: image?.bytes,
+        ext: image?.ext ?? 'jpg',
+      );
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => TicketScreen(ticket: t)),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => sending = false);
+        snack(context, 'تعذر الإرسال: $e');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('فتح تذكرة جديدة')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'صورة المشكلة (اختياري)',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          GestureDetector(
+            onTap: sending ? null : pick,
+            child: Container(
+              height: 190,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: primary.withOpacity(0.35)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: image == null
+                  ? const Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.add_photo_alternate_outlined,
+                            size: 44, color: primary),
+                        SizedBox(height: 8),
+                        Text('اضغط لإضافة صورة',
+                            style: TextStyle(color: Colors.black54)),
+                      ],
+                    )
+                  : Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.memory(image!.bytes, fit: BoxFit.cover),
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: CircleAvatar(
+                            backgroundColor: Colors.black54,
+                            child: IconButton(
+                              icon: const Icon(Icons.close,
+                                  color: Colors.white),
+                              onPressed: sending
+                                  ? null
+                                  : () => setState(() => image = null),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'وصف المشكلة',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: input,
+            enabled: !sending,
+            minLines: 5,
+            maxLines: 10,
+            maxLength: 2000,
+            decoration: InputDecoration(
+              hintText: tt(context, 'اكتب مشكلتك بالتفصيل...'),
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 50,
+            child: FilledButton(
+              onPressed: sending ? null : submit,
+              style: FilledButton.styleFrom(
+                backgroundColor: primary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: sending
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2.5, color: Colors.white),
+                    )
+                  : const Text('إرسال للدعم'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// محادثة تذكرة واحدة بين المستخدم والدعم.
+class TicketScreen extends StatefulWidget {
+  const TicketScreen({super.key, required this.ticket});
+  final Json ticket;
+
+  @override
+  State<TicketScreen> createState() => _TicketScreenState();
+}
+
+class _TicketScreenState extends State<TicketScreen> {
+  final input = TextEditingController();
+  late Json ticket = widget.ticket;
   List<Json> msgs = <Json>[];
+  PickedAvatar? pending;
+  bool sending = false;
   Timer? timer;
+
+  bool get isOpen => ticket['status'] == 'open';
+  String get tid => '${ticket['id']}';
 
   @override
   void initState() {
@@ -6004,132 +6497,310 @@ class _SupportScreenState extends State<SupportScreen> {
 
   Future<void> load() async {
     try {
-      final m = await Repo.supportMessages();
-      if (mounted) setState(() => msgs = m);
+      final m = await Repo.ticketMessages(tid);
+      final t = await Repo.ticketById(tid);
+      if (!mounted) return;
+      setState(() {
+        msgs = m;
+        ticket = t;
+      });
     } catch (e) {
-      debugPrint('support load error: $e');
+      debugPrint('ticket load error: $e');
       if (mounted && msgs.isEmpty) snack(context, 'تعذر تحميل الرسائل: $e');
     }
   }
 
+  Future<void> pickImage() async {
+    final p = await pickSupportImage(context);
+    if (p != null && mounted) setState(() => pending = p);
+  }
+
   Future<void> send() async {
     final text = input.text.trim();
-    if (text.isEmpty) return;
-    input.clear();
+    if ((text.isEmpty && pending == null) || sending) return;
+    final img = pending;
+    setState(() => sending = true);
     try {
-      await Repo.sendSupport(text);
+      await Repo.sendTicketMessage(
+        tid,
+        text,
+        image: img?.bytes,
+        ext: img?.ext ?? 'jpg',
+      );
+      input.clear();
+      pending = null;
     } catch (e) {
       if (mounted) snack(context, 'تعذر الإرسال: $e');
     }
+    if (mounted) setState(() => sending = false);
     await load();
+  }
+
+  Future<void> closeIt() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إغلاق التذكرة'),
+        content: const Text(
+            'هل انحلت مشكلتك؟ بعد الإغلاق ما تكدر ترسل رسائل جديدة بهذي التذكرة.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('إغلاق التذكرة'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await Repo.closeTicket(tid);
+      await load();
+      if (mounted) snack(context, 'تم إغلاق التذكرة');
+    } catch (e) {
+      if (mounted) snack(context, 'تعذر الإغلاق: $e');
+    }
+  }
+
+  void viewImage(String url) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(8),
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              child: Image.network(url, fit: BoxFit.contain),
+            ),
+            Positioned(
+              top: 4,
+              left: 4,
+              child: IconButton(
+                icon: const Icon(Icons.close, color: Colors.white),
+                onPressed: () => Navigator.pop(ctx),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget bubble(Json m) {
+    final fromAdmin = m['from_admin'] == true;
+    final path = m['image_path'];
+    final hasImage = path is String && path.isNotEmpty;
+    final body = '${m['body'] ?? ''}';
+    return Align(
+      alignment: fromAdmin
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
+      child: Container(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.75,
+        ),
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: fromAdmin ? Colors.white : primary,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (fromAdmin)
+              const Text(
+                'الدعم',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: primary,
+                ),
+              ),
+            if (hasImage)
+              FutureBuilder<String?>(
+                future: Repo.supportImageUrl(path),
+                builder: (_, snap) {
+                  final url = snap.data;
+                  if (url == null) {
+                    return const SizedBox(
+                      height: 120,
+                      child: Center(
+                          child: CircularProgressIndicator(strokeWidth: 2)),
+                    );
+                  }
+                  return GestureDetector(
+                    onTap: () => viewImage(url),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(url,
+                            height: 170, fit: BoxFit.cover),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            if (!(hasImage && body == '📷 صورة'))
+              Text(
+                body,
+                style: TextStyle(
+                  color: fromAdmin ? Colors.black87 : Colors.white,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final items = msgs.reversed.toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('المساعدة والدعم')),
+      appBar: AppBar(
+        title: const Text('التذكرة'),
+        actions: [
+          if (isOpen)
+            TextButton.icon(
+              onPressed: closeIt,
+              icon: const Icon(Icons.check_circle_outline, size: 18),
+              label: const Text('إغلاق التذكرة'),
+            ),
+        ],
+      ),
       body: Column(
         children: [
+          Container(
+            width: double.infinity,
+            color: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              children: [
+                statusChip(isOpen),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${ticket['subject'] ?? ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 12.5, color: Colors.black54),
+                  ),
+                ),
+              ],
+            ),
+          ),
           Expanded(
-            child: items.isEmpty
-                ? const EmptyState(
-                    icon: Icons.support_agent_rounded,
-                    text: 'اكتب استفسارك أو مشكلتك وفريق الدعم يرد عليك هنا',
-                  )
-                : ListView.builder(
-                    reverse: true,
-                    padding: const EdgeInsets.all(12),
-                    itemCount: items.length,
-                    itemBuilder: (_, i) {
-                      final m = items[i];
-                      final fromAdmin = m['from_admin'] == true;
-                      return Align(
-                        alignment: fromAdmin
-                            ? AlignmentDirectional.centerEnd
-                            : AlignmentDirectional.centerStart,
-                        child: Container(
-                          constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * 0.75,
-                          ),
-                          margin: const EdgeInsets.symmetric(vertical: 3),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 9),
-                          decoration: BoxDecoration(
-                            color: fromAdmin ? Colors.white : primary,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+            child: ListView.builder(
+              reverse: true,
+              padding: const EdgeInsets.all(12),
+              itemCount: items.length,
+              itemBuilder: (_, i) => bubble(items[i]),
+            ),
+          ),
+          if (!isOpen)
+            SafeArea(
+              top: false,
+              child: Container(
+                width: double.infinity,
+                color: const Color(0xFFE5E7EB),
+                padding: const EdgeInsets.all(14),
+                child: const Text(
+                  'هذي التذكرة مغلقة. إذا عندك مشكلة جديدة افتح تذكرة جديدة',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.black54, fontSize: 13),
+                ),
+              ),
+            )
+          else
+            SafeArea(
+              top: false,
+              child: Container(
+                color: Colors.white,
+                padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (pending != null)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                          child: Stack(
                             children: [
-                              if (fromAdmin)
-                                const Text(
-                                  'الدعم',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: primary,
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.memory(pending!.bytes,
+                                    height: 70, fit: BoxFit.cover),
+                              ),
+                              Positioned(
+                                top: 0,
+                                left: 0,
+                                child: GestureDetector(
+                                  onTap: () => setState(() => pending = null),
+                                  child: const CircleAvatar(
+                                    radius: 11,
+                                    backgroundColor: Colors.black54,
+                                    child: Icon(Icons.close,
+                                        size: 14, color: Colors.white),
                                   ),
-                                ),
-                              Text(
-                                '${m['body']}',
-                                style: TextStyle(
-                                  color:
-                                      fromAdmin ? Colors.black87 : Colors.white,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      );
-                    },
-                  ),
-          ),
-          if (kSkipLogin)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Text(
-                'وضع التجربة: الرسائل محلية ولا تصل للإدارة بعد',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.5, color: Colors.black45),
-              ),
-            ),
-          SafeArea(
-            top: false,
-            child: Container(
-              color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: input,
-                      minLines: 1,
-                      maxLines: 4,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => send(),
-                      decoration: InputDecoration(
-                        hintText: tt(context, 'اكتب رسالتك للدعم...'),
-                        filled: true,
-                        fillColor: const Color(0xFFF1F4F3),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide.none,
-                        ),
                       ),
+                    Row(
+                      children: [
+                        IconButton(
+                          tooltip: tt(context, 'إرفاق صورة'),
+                          icon: const Icon(Icons.attach_file_rounded,
+                              color: primary),
+                          onPressed: sending ? null : pickImage,
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: input,
+                            minLines: 1,
+                            maxLines: 4,
+                            decoration: InputDecoration(
+                              hintText:
+                                  tt(context, 'اكتب رسالتك للدعم...'),
+                              filled: true,
+                              fillColor: const Color(0xFFF1F4F3),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 10),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(22),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: tt(context, 'إرسال'),
+                          icon: sending
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2),
+                                )
+                              : const Icon(Icons.send, color: primary),
+                          onPressed: sending ? null : send,
+                        ),
+                      ],
                     ),
-                  ),
-                  IconButton(
-                    tooltip: tt(context, 'إرسال'),
-                    icon: const Icon(Icons.send, color: primary),
-                    onPressed: send,
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
