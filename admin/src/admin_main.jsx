@@ -2,9 +2,10 @@ import React,{useEffect,useState} from 'react';
 import{createRoot}from'react-dom/client';
 import{createClient}from'@supabase/supabase-js';
 import'./style.css';
+import NotifyPanel from'./NotifyPanel.jsx';
 const url=import.meta.env.VITE_SUPABASE_URL, key=import.meta.env.VITE_SUPABASE_ANON_KEY;
 const db=url&&key?createClient(url,key):null;
-const TABS=[['ads','الإعلانات'],['reports','البلاغات'],['users','المستخدمون'],['support','الدعم']];
+const TABS=[['ads','الإعلانات'],['reports','البلاغات'],['users','المستخدمون'],['support','الدعم'],['notify','الإشعارات']];
 function App(){
  const [session,setSession]=useState(null),[phone,setPhone]=useState('+964'),[otp,setOtp]=useState(''),[sent,setSent]=useState(false),[tab,setTab]=useState('ads'),[rows,setRows]=useState([]),[msg,setMsg]=useState('');
  const [openId,setOpenId]=useState(null),[reply,setReply]=useState('');
@@ -31,6 +32,7 @@ function App(){
    const bal={};(pts||[]).forEach(p=>{bal[p.user_id]=p.balance});
    setRows((data||[]).map(r=>({...r,points:bal[r.id]||0})));return;
   }
+  if(tab==='notify'){setRows([]);return}
   const q=tab==='ads'?db.from('ads').select('*').order('created_at',{ascending:false}).limit(100):db.from('reports').select('*').order('created_at',{ascending:false}).limit(100);
   const{data,error}=await q;if(error)setMsg(error.message);else setRows(data||[])
  }
@@ -44,12 +46,13 @@ function App(){
  return <main><header><h1>لوحة إدارة سوقنا</h1><button onClick={()=>db.auth.signOut()}>خروج</button></header>
   <nav>{TABS.map(([v,l])=><button key={v} className={tab===v?'active':''} onClick={()=>{setTab(v);setOpenId(null)}}>{l}</button>)}</nav>
   <p>{msg}</p>
+  {tab==='notify'&&<NotifyPanel db={db} setMsg={setMsg}/>}
   {tab==='support'&&thread&&<section>
    <article><b>{thread.name}</b><div className="actions"><button onClick={()=>setOpenId(null)}>رجوع</button></div></article>
    {thread.messages.map(m=><article key={m.id} style={{background:m.from_admin?'#eef':'#fff'}}><small>{m.from_admin?'الدعم':'المستخدم'} — {new Date(m.sent_at).toLocaleString('ar-IQ')}</small><div>{m.body}</div></article>)}
    <article><textarea style={{width:'100%',minHeight:80}} value={reply} onChange={e=>setReply(e.target.value)} placeholder="اكتب الرد..."/><div className="actions"><button onClick={()=>sendReply(thread.user_id)}>إرسال الرد</button></div></article>
   </section>}
-  {!(tab==='support'&&thread)&&<section>{rows.map(r=><article key={r.id}>
+  {!(tab==='support'&&thread)&&tab!=='notify'&&<section>{rows.map(r=><article key={r.id}>
    {tab==='support'?<><b>{r.name}</b>{r.needsReply&&<small style={{color:'#e8452c'}}> بانتظار الرد</small>}<small>{r.messages[r.messages.length-1].body.slice(0,60)}</small><div className="actions"><button onClick={()=>{setOpenId(r.user_id);setReply('')}}>فتح المحادثة</button></div></>
    :<><b>{r.title||r.reason||r.display_name||r.phone||r.id}</b><small>{r.status||r.account_status||r.created_at}</small>
     {tab==='users'&&<><small>النقاط: {r.points}</small><div className="actions"><button onClick={()=>addPoints(r.id)}>إضافة / خصم نقاط</button></div></>}
