@@ -337,11 +337,6 @@ class Demo {
     {'id': 3, 'name_ar': 'الموبايلات والإلكترونيات', 'icon': 'devices'},
     {'id': 4, 'name_ar': 'الأثاث والمنزل', 'icon': 'chair'},
     {'id': 5, 'name_ar': 'الملابس والأزياء', 'icon': 'checkroom'},
-    {'id': 6, 'name_ar': 'وظائف وخدمات', 'icon': 'work'},
-    {'id': 7, 'name_ar': 'الحيوانات والطيور', 'icon': 'pets'},
-    {'id': 8, 'name_ar': 'الرياضة والهوايات', 'icon': 'sports_soccer'},
-    {'id': 9, 'name_ar': 'الأجهزة المنزلية', 'icon': 'kitchen'},
-    {'id': 10, 'name_ar': 'أخرى', 'icon': 'category'},
   ];
 
   static const List<String> governorates = [
@@ -388,34 +383,6 @@ class Demo {
       'description': 'جاكيت جلد طبيعي قياس L، لبسة وحدة فقط، لون أسود.',
       'price': 60000, 'currency': 'IQD', 'negotiable': false,
       'condition': 'used', 'governorate': 'النجف', 'created_at': _ago(520),
-    },
-    {
-      'id': 'a6', 'seller_id': 'u3', 'status': 'active', 'category_id': 6,
-      'title': 'مطلوب موظف مبيعات لمحل موبايلات',
-      'description': 'مطلوب شاب للعمل في محل موبايلات، خبرة سنة على الأقل، الدوام من 10 صباحاً حتى 8 مساءً.',
-      'price': null, 'currency': 'IQD', 'negotiable': false,
-      'condition': 'unspecified', 'governorate': 'كربلاء', 'created_at': _ago(900),
-    },
-    {
-      'id': 'a7', 'seller_id': 'u1', 'status': 'active', 'category_id': 7,
-      'title': 'زوج حمام زاجل أصيل',
-      'description': 'زوج حمام زاجل سلالة ممتازة، مطعّم ومجهّز، للجادين فقط.',
-      'price': 75000, 'currency': 'IQD', 'negotiable': true,
-      'condition': 'unspecified', 'governorate': 'نينوى', 'created_at': _ago(1500),
-    },
-    {
-      'id': 'a8', 'seller_id': 'me', 'status': 'active', 'category_id': 8,
-      'title': 'دراجة هوائية جبلية للبيع',
-      'description': 'دراجة جبلية 26 إنچ، 21 سرعة، فرامل ديسك، حالتها زينة.',
-      'price': 120000, 'currency': 'IQD', 'negotiable': true,
-      'condition': 'used', 'governorate': 'بغداد', 'created_at': _ago(2200),
-    },
-    {
-      'id': 'a9', 'seller_id': 'me', 'status': 'active', 'category_id': 9,
-      'title': 'غسالة LG أوتوماتيك 9 كيلو',
-      'description': 'غسالة LG اوتوماتيك، تشتغل بدون أي مشكلة، سبب البيع شراء غيرها.',
-      'price': 350000, 'currency': 'IQD', 'negotiable': false,
-      'condition': 'used', 'governorate': 'كركوك', 'created_at': _ago(3000),
     },
     {
       'id': 'a10', 'seller_id': 'u2', 'status': 'active', 'category_id': 3,
@@ -469,6 +436,14 @@ class Repo {
           .order('sort_order');
       list = List<Json>.from(rows);
     }
+    const hidden = {
+      'وظائف وخدمات',
+      'الحيوانات والطيور',
+      'الرياضة والهوايات',
+      'الأجهزة المنزلية',
+      'أخرى',
+    };
+    list = list.where((c) => !hidden.contains('${c['name_ar']}')).toList();
     for (final c in list) {
       catById[(c['id'] as num).toInt()] = c;
     }
@@ -923,92 +898,172 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
-  Widget navItem(int i, IconData icon, IconData selIcon, String label) {
+  Future<void> openCreateAd() async {
+    if (!await ensureLogin(context)) return;
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const CreateAdScreen()),
+    );
+    if (mounted) setState(() {});
+  }
+
+  /// عنصر في الشريط السفلي: بلاطة 3D. غير المحدد باهت وناعم، والمحدد ملوّن ويرتفع مع اسمه.
+  Widget navItem(
+    int i,
+    IconData icon,
+    String label,
+    List<Color> colors,
+  ) {
     final sel = index == i;
     return Expanded(
-      flex: sel ? 4 : 2,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => index = i),
-        child: Center(
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOut,
-            height: 46,
-            padding: EdgeInsets.symmetric(horizontal: sel ? 12 : 0),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(23),
-              gradient: sel
-                  ? const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0xFF8A7BFF), primary],
-                    )
-                  : null,
-              boxShadow: sel
-                  ? [
-                      BoxShadow(
-                        color: primary.withOpacity(0.38),
-                        blurRadius: 12,
-                        offset: const Offset(0, 5),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    sel ? selIcon : icon,
-                    color: sel ? Colors.white : Colors.black45,
-                    size: 25,
+        child: SizedBox(
+          height: 96,
+          child: Stack(
+            alignment: Alignment.bottomCenter,
+            clipBehavior: Clip.none,
+            children: [
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeOutBack,
+                bottom: sel ? 36 : 26,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  transitionBuilder: (child, anim) => ScaleTransition(
+                    scale: anim,
+                    child: FadeTransition(opacity: anim, child: child),
                   ),
-                  if (sel) ...[
-                    const SizedBox(width: 5),
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ],
+                  child: sel
+                      ? Icon3D(
+                          key: ValueKey('on$i'),
+                          icon: icon,
+                          colors: colors,
+                          size: 52,
+                        )
+                      : _SoftTile(
+                          key: ValueKey('off$i'),
+                          icon: icon,
+                          color: colors.last,
+                        ),
+                ),
               ),
-            ),
+              Positioned(
+                bottom: 17,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 200),
+                  opacity: sel ? 1 : 0,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: colors.last,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
+  /// زر الإضافة في منتصف الشريط: دائرة برتقالية بارزة بحلقة بيضاء.
+  Widget addItem() => Expanded(
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: openCreateAd,
+      child: SizedBox(
+        height: 96,
+        child: Stack(
+          alignment: Alignment.bottomCenter,
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              bottom: 30,
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x33FF6A00),
+                      blurRadius: 18,
+                      offset: Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: const Icon3D(
+                  icon: Icons.add_rounded,
+                  colors: [Color(0xFFFFB066), Color(0xFFFF6A00)],
+                  size: 56,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget bottomBar() => SafeArea(
     top: false,
-    child: Container(
-      height: 68,
-      margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(34),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x334F46E5),
-            blurRadius: 26,
-            offset: Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Row(
+    child: SizedBox(
+      height: 96,
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          navItem(0, Icons.home_outlined, Icons.home_rounded, 'الرئيسية'),
-          navItem(1, Icons.grid_view_outlined, Icons.grid_view_rounded, 'الأقسام'),
-          navItem(2, Icons.favorite_border_rounded, Icons.favorite_rounded, 'المفضلة'),
-          navItem(3, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'المحادثات'),
-          navItem(4, Icons.person_outline_rounded, Icons.person_rounded, 'حسابي'),
+          Positioned(
+            left: 14,
+            right: 14,
+            bottom: 12,
+            height: 68,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(34),
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.white, Color(0xFFF3F0FF)],
+                ),
+                border: Border.all(color: Colors.white, width: 1.5),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x404F46E5),
+                    blurRadius: 30,
+                    offset: Offset(0, 12),
+                  ),
+                  BoxShadow(
+                    color: Color(0x14000000),
+                    blurRadius: 6,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned.fill(
+            left: 18,
+            right: 18,
+            child: Row(
+              children: [
+                navItem(0, Icons.storefront_rounded, 'الرئيسية',
+                    const [Color(0xFFA394FF), primary]),
+                navItem(1, Icons.widgets_rounded, 'الأقسام',
+                    const [Color(0xFF7CCBFF), Color(0xFF2D7DD2)]),
+                addItem(),
+                navItem(3, Icons.forum_rounded, 'المحادثات',
+                    const [Color(0xFF6BEBBE), Color(0xFF12A37A)]),
+                navItem(4, Icons.account_circle_rounded, 'حسابي',
+                    const [Color(0xFFFF8FC2), Color(0xFFD6336C)]),
+              ],
+            ),
+          ),
         ],
       ),
     ),
@@ -1018,24 +1073,37 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) => Scaffold(
     extendBody: true,
     body: currentPage,
-    floatingActionButton: GestureDetector(
-      onTap: () async {
-        if (!await ensureLogin(context)) return;
-        if (!context.mounted) return;
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const CreateAdScreen()),
-        );
-        if (mounted) setState(() {});
-      },
-      child: const Icon3D(
-        icon: Icons.add_rounded,
-        colors: [Color(0xFFFFB066), Color(0xFFFF6A00)],
-        size: 60,
-      ),
-    ),
-    floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
     bottomNavigationBar: bottomBar(),
+  );
+}
+
+/// بلاطة ناعمة بارزة قليلاً (حالة غير محدد) للشريط السفلي.
+class _SoftTile extends StatelessWidget {
+  const _SoftTile({super.key, required this.icon, required this.color});
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 42,
+    height: 42,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(14),
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Colors.white, color.withOpacity(0.12)],
+      ),
+      border: Border.all(color: Colors.white, width: 1.2),
+      boxShadow: [
+        BoxShadow(
+          color: color.withOpacity(0.22),
+          blurRadius: 10,
+          offset: const Offset(0, 5),
+        ),
+      ],
+    ),
+    child: Icon(icon, size: 23, color: color.withOpacity(0.75)),
   );
 }
 
