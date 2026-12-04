@@ -861,7 +861,7 @@ class Repo {
           .from('categories')
           .select('id,name_ar,icon')
           .eq('is_active', true)
-          .order('sort_order');
+          .order('sort_order', ascending: true);
       list = List<Json>.from(rows);
     }
     const hidden = {
@@ -889,7 +889,7 @@ class Repo {
         .from('governorates')
         .select('id,name_ar')
         .eq('is_active', true)
-        .order('name_ar');
+        .order('name_ar', ascending: true);
     return List<Json>.from(rows);
   }
 
@@ -1003,6 +1003,28 @@ class Repo {
     }
   }
 
+  /// عدد الرسائل غير المقروءة (للشارة الحمراء).
+  static final ValueNotifier<int> unread = ValueNotifier<int>(0);
+
+  static Future<void> refreshUnread() async {
+    if (kSkipLogin || !loggedIn) {
+      unread.value = 0;
+      return;
+    }
+    try {
+      final r = await supabase.rpc('my_unread_count');
+      unread.value = (r as num).toInt();
+    } catch (_) {}
+  }
+
+  static Future<void> markRead(String convId) async {
+    if (kSkipLogin) return;
+    try {
+      await supabase.rpc('mark_conversation_read', params: {'p_conv': convId});
+    } catch (_) {}
+    await refreshUnread();
+  }
+
   static Future<List<Json>> conversations() async {
     if (kSkipLogin) {
       return Demo.conversations.map((c) {
@@ -1012,20 +1034,24 @@ class Repo {
           'title': c['title'],
           'last': m.isEmpty ? 'ابدأ المحادثة' : '${m.last['body']}',
           'time': m.isEmpty ? '' : timeAgo(m.last['sent_at']),
+          'unread': 0,
         };
       }).toList();
     }
-    final rows = await supabase
-        .from('conversations')
-        .select('id,ad_id,buyer_id,seller_id,created_at,ads(title)')
-        .order('created_at', ascending: false);
+    final rows = await supabase.rpc('my_conversations');
     return List<Json>.from(rows).map((c) {
-      final ad = c['ads'];
+      final path = c['other_avatar'];
+      final name = '${c['other_name'] ?? ''}'.trim();
       return <String, dynamic>{
         'id': c['id'],
-        'title': ad is Map ? '${ad['title']}' : 'محادثة',
-        'last': 'افتح المحادثة',
-        'time': timeAgo(c['created_at']),
+        'title': c['ad_title'] == null ? 'محادثة' : '${c['ad_title']}',
+        'name': name,
+        'avatar_url': (path is String && path.isNotEmpty)
+            ? supabase.storage.from('avatars').getPublicUrl(path)
+            : null,
+        'last': c['last_body'] == null ? 'ابدأ المحادثة' : '${c['last_body']}',
+        'time': timeAgo(c['last_at']),
+        'unread': (c['unread'] as num?)?.toInt() ?? 0,
       };
     }).toList();
   }
@@ -1054,9 +1080,9 @@ class Repo {
     if (kSkipLogin) return List<Json>.from(Demo.messages[convId] ?? []);
     final rows = await supabase
         .from('messages')
-        .select('id,sender_id,body,sent_at')
+        .select('id,sender_id,body,sent_at,read_at')
         .eq('conversation_id', convId)
-        .order('sent_at');
+        .order('sent_at', ascending: true);
     return List<Json>.from(rows);
   }
 
@@ -1377,7 +1403,7 @@ class Repo {
         .from('support_messages')
         .select('id,sender_id,from_admin,body,sent_at')
         .eq('user_id', myId)
-        .order('sent_at');
+        .order('sent_at', ascending: true);
     return List<Json>.from(rows);
   }
 
@@ -1582,10 +1608,20 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int index = 0;
+  Timer? unreadTimer;
+
+  @override
+  void dispose() {
+    unreadTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
+    Repo.refreshUnread();
+    unreadTimer =
+        Timer.periodic(const Duration(seconds: 6), (_) => Repo.refreshUnread());
     Repo.loadFavs().then((_) {
       if (mounted) setState(() {});
     }).catchError((_) {});
@@ -1664,6 +1700,37 @@ class _MainShellState extends State<MainShell> {
                         ),
                 ),
               ),
+              if (i == 3)
+                Positioned(
+                  bottom: sel ? 80 : 66,
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: Repo.unread,
+                    builder: (_, n, __) => n <= 0
+                        ? const SizedBox.shrink()
+                        : Transform.translate(
+                            offset: const Offset(18, 0),
+                            child: Container(
+                              constraints: const BoxConstraints(minWidth: 20),
+                              height: 20,
+                              padding: const EdgeInsets.symmetric(horizontal: 5),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Colors.red,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: Colors.white, width: 1.5),
+                              ),
+                              child: mat.Text(
+                                n > 99 ? '99+' : '$n',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
               Positioned(
                 bottom: 17,
                 child: AnimatedOpacity(
@@ -3037,6 +3104,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
   void initState() {
     super.initState();
     future = Repo.conversations();
+    Repo.unread.addListener(_onUnread);
+  }
+
+  void _onUnread() {
+    if (mounted) setState(() => future = Repo.conversations());
+  }
+
+  @override
+  void dispose() {
+    Repo.unread.removeListener(_onUnread);
+    super.dispose();
   }
 
   Future<void> reload() async {
@@ -3050,10 +3128,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
     body: FutureBuilder<List<Json>>(
       future: future,
       builder: (context, snap) {
-        if (snap.connectionState == ConnectionState.waiting) {
+        if (snap.connectionState == ConnectionState.waiting &&
+            snap.data == null) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snap.hasError) {
+        if (snap.hasError && snap.data == null) {
           return EmptyState(
             icon: Icons.error_outline,
             text: 'تعذر تحميل المحادثات: ${snap.error}',
@@ -3078,27 +3157,69 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (_, i) {
                     final c = list[i];
+                    final unread = (c['unread'] as num?)?.toInt() ?? 0;
+                    final av = avatarProviderOf(c);
+                    final who = '${c['name'] ?? ''}'.trim();
                     return ListTile(
-                      tileColor: Colors.white,
-                      leading: const CircleAvatar(
+                      tileColor: unread > 0 ? const Color(0xFFF3F0FF) : Colors.white,
+                      leading: CircleAvatar(
                         backgroundColor: primarySoft,
-                        child: Icon(Icons.person_outline, color: primary),
+                        backgroundImage: av,
+                        child: av == null
+                            ? const Icon(Icons.person_outline, color: primary)
+                            : null,
                       ),
                       title: Text(
                         '${c['title']}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          fontWeight:
+                              unread > 0 ? FontWeight.w800 : FontWeight.w600,
+                        ),
                       ),
                       subtitle: Text(
-                        '${c['last']}',
+                        who.isEmpty ? '${c['last']}' : '$who: ${c['last']}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: unread > 0 ? Colors.black87 : null,
+                          fontWeight: unread > 0 ? FontWeight.w600 : null,
+                        ),
                       ),
-                      trailing: Text(
-                        '${c['time']}',
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.black45),
+                      trailing: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${c['time']}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: unread > 0 ? primary : Colors.black45,
+                            ),
+                          ),
+                          if (unread > 0) ...[
+                            const SizedBox(height: 4),
+                            Container(
+                              constraints: const BoxConstraints(minWidth: 20),
+                              height: 20,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Colors.red,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: mat.Text(
+                                '$unread',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       onTap: () async {
                         await Navigator.push(
@@ -3153,6 +3274,11 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final m = await Repo.messages(widget.convId);
       if (mounted) setState(() => msgs = m);
+      if (!kSkipLogin &&
+          m.any((x) =>
+              '${x['sender_id']}' != Repo.myId && x['read_at'] == null)) {
+        Repo.markRead(widget.convId);
+      }
     } catch (_) {}
   }
 
