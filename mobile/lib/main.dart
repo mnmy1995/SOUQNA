@@ -72,9 +72,9 @@ class SouqnaApp extends StatelessWidget {
     theme: ThemeData(
       useMaterial3: true,
       colorScheme: ColorScheme.fromSeed(seedColor: primary),
-      scaffoldBackgroundColor: pageBg,
+      scaffoldBackgroundColor: Colors.transparent,
       appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.white,
+        backgroundColor: Colors.transparent,
         foregroundColor: Colors.black,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -83,6 +83,20 @@ class SouqnaApp extends StatelessWidget {
         backgroundColor: Colors.white,
         indicatorColor: primarySoft,
       ),
+    ),
+    builder: (context, child) => Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [
+            Color(0xFFECE7FF),
+            Color(0xFFFFEFF6),
+            Color(0xFFE6F4FF),
+          ],
+        ),
+      ),
+      child: child ?? const SizedBox.shrink(),
     ),
     home: const MainShell(),
   );
@@ -889,13 +903,20 @@ class _MainShellState extends State<MainShell> {
   }
 
   Widget get currentPage {
-    if (index == 2 && !Repo.loggedIn) return const LoginRequiredScreen();
+    if ((index == 2 || index == 3) && !Repo.loggedIn) {
+      return const LoginRequiredScreen();
+    }
     switch (index) {
       case 0:
-        return HomeScreen(onSeeAllCategories: () => setState(() => index = 1));
+        return HomeScreen(
+          onSeeAllCategories: () => setState(() => index = 1),
+          onFavorites: () => setState(() => index = 2),
+        );
       case 1:
         return const CategoriesScreen();
       case 2:
+        return const FavoritesScreen();
+      case 3:
         return const ChatsScreen();
       default:
         return const ProfileScreen();
@@ -905,37 +926,100 @@ class _MainShellState extends State<MainShell> {
   Widget navItem(int i, IconData icon, IconData selIcon, String label) {
     final sel = index == i;
     return Expanded(
-      child: InkWell(
+      flex: sel ? 4 : 2,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => index = i),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(sel ? selIcon : icon, color: sel ? primary : Colors.black45),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: sel ? FontWeight.bold : FontWeight.normal,
-                color: sel ? primary : Colors.black54,
+        child: Center(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+            height: 46,
+            padding: EdgeInsets.symmetric(horizontal: sel ? 12 : 0),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(23),
+              gradient: sel
+                  ? const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFF8A7BFF), primary],
+                    )
+                  : null,
+              boxShadow: sel
+                  ? [
+                      BoxShadow(
+                        color: primary.withOpacity(0.38),
+                        blurRadius: 12,
+                        offset: const Offset(0, 5),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    sel ? selIcon : icon,
+                    color: sel ? Colors.white : Colors.black45,
+                    size: 25,
+                  ),
+                  if (sel) ...[
+                    const SizedBox(width: 5),
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
+  Widget bottomBar() => SafeArea(
+    top: false,
+    child: Container(
+      height: 68,
+      margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(34),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x334F46E5),
+            blurRadius: 26,
+            offset: Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          navItem(0, Icons.home_outlined, Icons.home_rounded, 'الرئيسية'),
+          navItem(1, Icons.grid_view_outlined, Icons.grid_view_rounded, 'الأقسام'),
+          navItem(2, Icons.favorite_border_rounded, Icons.favorite_rounded, 'المفضلة'),
+          navItem(3, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'المحادثات'),
+          navItem(4, Icons.person_outline_rounded, Icons.person_rounded, 'حسابي'),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => Scaffold(
+    extendBody: true,
     body: currentPage,
-    floatingActionButton: FloatingActionButton(
-      tooltip: 'أضف إعلاناً',
-      backgroundColor: accent,
-      foregroundColor: Colors.white,
-      elevation: 6,
-      shape: const CircleBorder(),
-      onPressed: () async {
+    floatingActionButton: GestureDetector(
+      onTap: () async {
         if (!await ensureLogin(context)) return;
         if (!context.mounted) return;
         await Navigator.push(
@@ -944,26 +1028,14 @@ class _MainShellState extends State<MainShell> {
         );
         if (mounted) setState(() {});
       },
-      child: const Icon(Icons.add_rounded, size: 36),
-    ),
-    floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-    bottomNavigationBar: BottomAppBar(
-      color: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      shape: const CircularNotchedRectangle(),
-      notchMargin: 8,
-      height: 68,
-      padding: EdgeInsets.zero,
-      child: Row(
-        children: [
-          navItem(0, Icons.home_outlined, Icons.home_rounded, 'الرئيسية'),
-          navItem(1, Icons.grid_view_outlined, Icons.grid_view_rounded, 'الأقسام'),
-          const SizedBox(width: 64),
-          navItem(2, Icons.chat_bubble_outline, Icons.chat_bubble_rounded, 'المحادثات'),
-          navItem(3, Icons.person_outline, Icons.person_rounded, 'حسابي'),
-        ],
+      child: const Icon3D(
+        icon: Icons.add_rounded,
+        colors: [Color(0xFFFFB066), Color(0xFFFF6A00)],
+        size: 60,
       ),
     ),
+    floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+    bottomNavigationBar: bottomBar(),
   );
 }
 
@@ -1250,7 +1322,7 @@ class _AdsFeedState extends State<AdsFeed> {
                 ],
               )
             : GridView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 130),
                 gridDelegate:
                     const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 2,
@@ -1280,8 +1352,9 @@ class _AdsFeedState extends State<AdsFeed> {
 // ───────────────────────── الرئيسية ─────────────────────────
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.onSeeAllCategories});
+  const HomeScreen({super.key, this.onSeeAllCategories, this.onFavorites});
   final VoidCallback? onSeeAllCategories;
+  final VoidCallback? onFavorites;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -1323,7 +1396,7 @@ class _HomeScreenState extends State<HomeScreen> {
     body: RefreshIndicator(
       onRefresh: reload,
       child: ListView(
-        padding: const EdgeInsets.only(bottom: 96),
+        padding: const EdgeInsets.only(bottom: 130),
         children: [
           Container(
             padding: EdgeInsets.fromLTRB(
@@ -1370,7 +1443,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       tooltip: 'المفضلة',
                       icon: const Icon(Icons.favorite_border,
                           color: Colors.white),
-                      onPressed: () => openFavorites(context),
+                      onPressed: () {
+                        final f = widget.onFavorites;
+                        if (f != null) {
+                          f();
+                        } else {
+                          openFavorites(context);
+                        }
+                      },
                     ),
                     IconButton(
                       tooltip: 'الإشعارات',
@@ -1576,7 +1656,7 @@ class CategoriesScreen extends StatelessWidget {
         }
         final cats = snap.data ?? [];
         return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 130),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 3,
             mainAxisSpacing: 12,
@@ -1947,7 +2027,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   ],
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.only(bottom: 96),
+                  padding: const EdgeInsets.only(bottom: 130),
                   itemCount: list.length,
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (_, i) {
@@ -2474,7 +2554,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('حسابي')),
     body: ListView(
-      padding: const EdgeInsets.only(bottom: 96),
+      padding: const EdgeInsets.only(bottom: 130),
       children: [
         FutureBuilder<Json>(
           future: future,
