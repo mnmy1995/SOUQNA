@@ -336,6 +336,8 @@ const Map<String, String> _en = {
   'تبرع للتطبيق': 'Donate to the app',
   'ادعم سوقنا': 'Support Souqna',
   'شحن المحفظة': 'Top up wallet',
+  'ابحث في قسم': 'Search in',
+  'لا توجد نتائج مطابقة لبحثك': 'No results match your search',
   'حذف الحساب': 'Delete account',
   'تم تسجيل الخروج': 'Logged out',
   'تم حذف حسابك': 'Your account was deleted',
@@ -2389,29 +2391,105 @@ class CategoriesScreen extends StatelessWidget {
   );
 }
 
-class CategoryAdsScreen extends StatelessWidget {
+class CategoryAdsScreen extends StatefulWidget {
   const CategoryAdsScreen({super.key, required this.category});
   final Json category;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Row(
-        mainAxisSize: MainAxisSize.min,
+  State<CategoryAdsScreen> createState() => _CategoryAdsScreenState();
+}
+
+class _CategoryAdsScreenState extends State<CategoryAdsScreen> {
+  final searchCtl = TextEditingController();
+  Timer? _debounce;
+  String term = '';
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    searchCtl.dispose();
+    super.dispose();
+  }
+
+  void onChanged(String v) {
+    setState(() {}); // لتحديث زر المسح
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (mounted && v.trim() != term) setState(() => term = v.trim());
+    });
+  }
+
+  void clear() {
+    _debounce?.cancel();
+    searchCtl.clear();
+    setState(() => term = '');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final category = widget.category;
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            catIcon3D(category, 34),
+            const SizedBox(width: 10),
+            Flexible(child: Text('${category['name_ar']}')),
+          ],
+        ),
+      ),
+      body: Column(
         children: [
-          catIcon3D(category, 34),
-          const SizedBox(width: 10),
-          Flexible(child: Text('${category['name_ar']}')),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: TextField(
+              controller: searchCtl,
+              textInputAction: TextInputAction.search,
+              onChanged: onChanged,
+              onSubmitted: (v) {
+                _debounce?.cancel();
+                setState(() => term = v.trim());
+              },
+              decoration: InputDecoration(
+                hintText:
+                    '${tt(context, 'ابحث في قسم')} ${tt(context, '${category['name_ar']}')}',
+                prefixIcon: const Icon(Icons.search, color: primary),
+                suffixIcon: searchCtl.text.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close, color: Colors.black45),
+                        onPressed: clear,
+                      ),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: AdsFeed(
+              key: ValueKey(term),
+              loader: () => Repo.ads(
+                categoryId: (category['id'] as num).toInt(),
+                term: term,
+              ),
+              emptyText: term.isEmpty
+                  ? 'لا توجد إعلانات في هذا القسم حالياً'
+                  : 'لا توجد نتائج مطابقة لبحثك',
+              emptyIcon: term.isEmpty
+                  ? categoryIconOf(category)
+                  : Icons.search_off_rounded,
+            ),
+          ),
         ],
       ),
-    ),
-    body: AdsFeed(
-      loader: () =>
-          Repo.ads(categoryId: (category['id'] as num).toInt()),
-      emptyText: 'لا توجد إعلانات في هذا القسم حالياً',
-      emptyIcon: categoryIconOf(category),
-    ),
-  );
+    );
+  }
 }
 
 // ───────────────────────── تفاصيل الإعلان ─────────────────────────
