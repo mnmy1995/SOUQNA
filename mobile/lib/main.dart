@@ -3488,11 +3488,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             child: Column(
               children: [
-                tile(Icons.favorite_border, 'المفضلة',
-                    () => openFavorites(context)),
-                const Divider(height: 1),
-                tile(Icons.campaign_outlined, 'إعلاناتي', openMyAds),
-                const Divider(height: 1),
                 tile(Icons.edit_outlined, 'تعديل الملف الشخصي', openEdit),
                 const Divider(height: 1),
                 tile(
