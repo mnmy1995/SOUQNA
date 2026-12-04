@@ -301,6 +301,7 @@ const Map<String, String> _en = {
   'واسط': 'Wasit',
   'صلاح الدين': 'Saladin',
   'دهوك': 'Duhok',
+  'أهلاً بك': 'Welcome',
   'مستخدم سوقنا': 'Souqna user',
   'اضغط على الصورة لتغييرها': 'Tap the photo to change it',
   'إعلاناتي': 'My ads',
@@ -1920,10 +1921,12 @@ class _HomeScreenState extends State<HomeScreen> {
   final search = TextEditingController();
   late Future<List<Json>> catsF;
   late Future<List<Json>> adsF;
+  late Future<Json> profileF;
 
   @override
   void initState() {
     super.initState();
+    profileF = Repo.profile();
     catsF = Repo.categories();
     adsF = _loadAds();
   }
@@ -1935,6 +1938,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> reload() async {
     setState(() {
+      profileF = Repo.profile();
       catsF = Repo.categories();
       adsF = _loadAds();
     });
@@ -1954,69 +1958,32 @@ class _HomeScreenState extends State<HomeScreen> {
       child: ListView(
         padding: const EdgeInsets.only(bottom: 130),
         children: [
+          ProfileHeader(
+            future: profileF,
+            onNotifications: () => snack(context, 'لا توجد إشعارات جديدة'),
+            onFavorites: () {
+              final f = widget.onFavorites;
+              if (f != null) {
+                f();
+              } else {
+                openFavorites(context);
+              }
+            },
+          ),
           Container(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              MediaQuery.of(context).padding.top + 10,
-              16,
-              20,
-            ),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
+            margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
                 begin: Alignment.topRight,
                 end: Alignment.bottomLeft,
                 colors: [Color(0xFF6D5BFF), primaryDark],
               ),
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
+              borderRadius: BorderRadius.circular(28),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                      child: const Icon(Icons.storefront_rounded,
-                          color: primary),
-                    ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text(
-                        'سوقنا',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: tt(context, 'المفضلة'),
-                      icon: const Icon(Icons.favorite_border,
-                          color: Colors.white),
-                      onPressed: () {
-                        final f = widget.onFavorites;
-                        if (f != null) {
-                          f();
-                        } else {
-                          openFavorites(context);
-                        }
-                      },
-                    ),
-                    IconButton(
-                      tooltip: tt(context, 'الإشعارات'),
-                      icon: const Icon(Icons.notifications_none,
-                          color: Colors.white),
-                      onPressed: () => snack(context, 'لا توجد إشعارات جديدة'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
                 const Text(
                   'كل ما تحتاجه.. أقرب إليك',
                   style: TextStyle(
@@ -3066,6 +3033,127 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
 
 // ───────────────────────── حسابي ─────────────────────────
 
+/// هيدر المستخدم: صورة صغيرة + ترحيب + الاسم + أزرار الإشعارات والمفضلة.
+class ProfileHeader extends StatelessWidget {
+  const ProfileHeader({
+    super.key,
+    required this.future,
+    required this.onFavorites,
+    required this.onNotifications,
+    this.onAvatarTap,
+    this.topPadding = 10,
+  });
+  final Future<Json> future;
+  final VoidCallback onFavorites;
+  final VoidCallback onNotifications;
+  final VoidCallback? onAvatarTap;
+  final double topPadding;
+
+  Widget squareBtn(
+    BuildContext context,
+    IconData icon,
+    String tip,
+    VoidCallback onTap,
+  ) =>
+      Padding(
+        padding: const EdgeInsetsDirectional.only(start: 10),
+        child: Material(
+          color: const Color(0xFFF1F1F5),
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: onTap,
+            child: Tooltip(
+              message: tt(context, tip),
+              child: SizedBox(
+                width: 52,
+                height: 52,
+                child: Icon(icon, size: 24, color: Colors.black87),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Json>(
+    future: future,
+    builder: (context, snap) {
+      final p = snap.data ?? <String, dynamic>{};
+      final name = '${p['display_name'] ?? ''}'.trim();
+      final img = avatarProviderOf(p);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          MediaQuery.of(context).padding.top + topPadding,
+          16,
+          10,
+        ),
+        child: Row(
+          children: [
+            GestureDetector(
+              onTap: onAvatarTap,
+              child: Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFFA394FF), primary],
+                  ),
+                  border: Border.all(color: Colors.white, width: 2.5),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x334F46E5),
+                      blurRadius: 12,
+                      offset: Offset(0, 5),
+                    ),
+                  ],
+                  image: img == null
+                      ? null
+                      : DecorationImage(image: img, fit: BoxFit.cover),
+                ),
+                child: img == null
+                    ? const Icon(Icons.person_rounded,
+                        color: Colors.white, size: 30)
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'أهلاً بك',
+                    style: TextStyle(fontSize: 13, color: Colors.black54),
+                  ),
+                  Text(
+                    name.isEmpty ? 'مستخدم سوقنا' : name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            squareBtn(context, Icons.notifications_none_rounded, 'الإشعارات',
+                onNotifications),
+            squareBtn(
+                context, Icons.favorite_border_rounded, 'المفضلة', onFavorites),
+          ],
+        ),
+      );
+    },
+  );
+}
+
 // ───────────────────────── الحساب ─────────────────────────
 
 class PickedAvatar {
@@ -3313,43 +3401,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 130),
         children: [
-          FutureBuilder<Json>(
+          ProfileHeader(
             future: future,
-            builder: (context, snap) {
-              final p = snap.data ?? <String, dynamic>{};
-              final name = '${p['display_name'] ?? ''}'.trim();
-              final phone = '${p['phone'] ?? ''}'.trim();
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(16, 18, 16, 22),
-                child: Column(
-                  children: [
-                    AvatarCircle(profile: p, onTap: changeAvatar),
-                    const SizedBox(height: 14),
-                    Text(
-                      name.isEmpty ? 'مستخدم سوقنا' : name,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    if (phone.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        phone,
-                        style: const TextStyle(color: Colors.black54),
-                      ),
-                    ],
-                    const SizedBox(height: 4),
-                    const Text(
-                      'اضغط على الصورة لتغييرها',
-                      style: TextStyle(fontSize: 12, color: Colors.black45),
-                    ),
-                  ],
-                ),
-              );
-            },
+            topPadding: 6,
+            onAvatarTap: changeAvatar,
+            onNotifications: () => snack(context, 'لا توجد إشعارات جديدة'),
+            onFavorites: () => openFavorites(context),
           ),
+          const SizedBox(height: 8),
           Container(
             margin: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
