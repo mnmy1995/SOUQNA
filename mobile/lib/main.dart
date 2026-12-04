@@ -1076,6 +1076,36 @@ class Repo {
     return '$id';
   }
 
+  static Future<List<Json>> notifications() async {
+    if (kSkipLogin) {
+      return [
+        {
+          'id': 'n1',
+          'title': 'أهلاً بك في سوقنا',
+          'body': 'ابدأ بتصفح الإعلانات أو انشر إعلانك الأول.',
+          'read_at': null,
+          'created_at': DateTime.now().toIso8601String(),
+        },
+      ];
+    }
+    final rows = await supabase
+        .from('notifications')
+        .select('id,title,body,read_at,created_at')
+        .order('created_at', ascending: false)
+        .limit(100);
+    return List<Json>.from(rows);
+  }
+
+  static Future<void> markNotificationsRead() async {
+    if (kSkipLogin) return;
+    try {
+      await supabase
+          .from('notifications')
+          .update({'read_at': DateTime.now().toUtc().toIso8601String()})
+          .filter('read_at', 'is', null);
+    } catch (_) {}
+  }
+
   static Future<List<Json>> messages(String convId) async {
     if (kSkipLogin) return List<Json>.from(Demo.messages[convId] ?? []);
     final rows = await supabase
@@ -2288,7 +2318,7 @@ class _HomeScreenState extends State<HomeScreen> {
         // الهيدر ثابت فوق وما يتحرك مع السحب
         ProfileHeader(
           future: profileF,
-          onNotifications: () => snack(context, 'لا توجد إشعارات جديدة'),
+          onNotifications: () => openNotifications(context),
           onFavorites: () {
             final f = widget.onFavorites;
             if (f != null) {
@@ -3072,6 +3102,134 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
       ),
     );
   }
+}
+
+// ───────────────────────── الإشعارات ─────────────────────────
+
+Future<void> openNotifications(BuildContext context) async {
+  if (!await ensureLogin(context)) return;
+  if (!context.mounted) return;
+  await Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+  );
+}
+
+class NotificationsScreen extends StatefulWidget {
+  const NotificationsScreen({super.key});
+
+  @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  late Future<List<Json>> future;
+
+  @override
+  void initState() {
+    super.initState();
+    future = _load();
+  }
+
+  Future<List<Json>> _load() async {
+    final rows = await Repo.notifications();
+    // نعلّمها كمقروءة بعد جلبها (الصفوف الحالية تحتفظ بحالتها لعرض النقطة)
+    Repo.markNotificationsRead();
+    return rows;
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الإشعارات')),
+    body: FutureBuilder<List<Json>>(
+      future: future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snap.hasError) {
+          return Center(child: Text('تعذر تحميل الإشعارات'));
+        }
+        final items = snap.data ?? [];
+        if (items.isEmpty) {
+          return const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.notifications_none_rounded, size: 56),
+                SizedBox(height: 8),
+                Text('لا توجد إشعارات جديدة'),
+              ],
+            ),
+          );
+        }
+        return RefreshIndicator(
+          onRefresh: () async {
+            final f = _load();
+            setState(() => future = f);
+            await f;
+          },
+          child: ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (_, i) {
+              final n = items[i];
+              final unread = n['read_at'] == null;
+              final body = '${n['body'] ?? ''}';
+              return Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: unread ? const Color(0xFFEDEAFF) : Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      margin: const EdgeInsets.only(top: 6, left: 10),
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: unread ? primary : Colors.transparent,
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${n['title']}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                            ),
+                          ),
+                          if (body.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(body),
+                          ],
+                          const SizedBox(height: 6),
+                          Text(
+                            timeAgo(n['created_at']),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Colors.black54,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    ),
+  );
 }
 
 // ───────────────────────── المفضلة ─────────────────────────
@@ -4283,7 +4441,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             future: future,
             topPadding: 14,
             onAvatarTap: changeAvatar,
-            onNotifications: () => snack(context, 'لا توجد إشعارات جديدة'),
+            onNotifications: () => openNotifications(context),
             onFavorites: () => openFavorites(context),
           ),
           const SizedBox(height: 4),
