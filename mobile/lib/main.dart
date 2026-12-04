@@ -336,6 +336,16 @@ const Map<String, String> _en = {
   'تبرع للتطبيق': 'Donate to the app',
   'ادعم سوقنا': 'Support Souqna',
   'شحن المحفظة': 'Top up wallet',
+  'تعديل الإعلان': 'Edit ad',
+  'مسح الإعلان': 'Delete ad',
+  'تعديل': 'Edit',
+  'مسح': 'Delete',
+  'إلغاء': 'Cancel',
+  'حفظ التعديلات': 'Save changes',
+  'تم حفظ التعديلات': 'Changes saved',
+  'تم حفظ التعديلات وسيظهر الإعلان بعد المراجعة': 'Changes saved; the ad will appear after review',
+  'تم مسح الإعلان': 'Ad deleted',
+  'متأكد تريد تمسح هذا الإعلان؟ ما تقدر ترجعه.': 'Delete this ad? This cannot be undone.',
   'خمسة آلاف': 'Five thousand',
   'عشرة آلاف': 'Ten thousand',
   'خمسة وعشرون ألف': 'Twenty-five thousand',
@@ -803,7 +813,7 @@ class Repo {
   }
 
   static const _cols =
-      'id,seller_id,status,title,description,price,currency,negotiable,condition,created_at,category_id,governorates(name_ar),ad_promotions(ends_at)';
+      'id,seller_id,status,title,description,price,currency,negotiable,condition,created_at,category_id,governorate_id,governorates(name_ar),ad_promotions(ends_at)';
 
   static Future<List<Json>> ads({
     int? categoryId,
@@ -828,7 +838,7 @@ class Repo {
     } else {
       var f = supabase.from('ads').select(_cols);
       if (mine) {
-        f = f.eq('seller_id', myId);
+        f = f.eq('seller_id', myId).neq('status', 'hidden');
       } else {
         f = f.eq('status', 'active');
       }
@@ -1035,6 +1045,57 @@ class Repo {
         {'ad_id': row['id'], 'storage_path': path, 'display_order': i},
       );
     }
+  }
+
+  /// تعديل إعلان. بالنسخة الحقيقية يرجع الإعلان للمراجعة.
+  static Future<void> updateAd(Json ad, Json d, {List<Uint8List>? bytes}) async {
+    if (kSkipLogin) {
+      ad['title'] = d['title'];
+      ad['description'] = d['description'];
+      ad['price'] = d['price'];
+      ad['currency'] = d['currency'];
+      ad['negotiable'] = d['negotiable'];
+      ad['condition'] = d['condition'];
+      ad['category_id'] = d['category_id'];
+      ad['governorate'] = d['governorate_name'] ?? '';
+      if (bytes != null) ad['images'] = List<Uint8List>.from(bytes);
+      return;
+    }
+    await supabase.from('ads').update({
+      'category_id': d['category_id'],
+      'governorate_id': d['governorate_id'],
+      'title': d['title'],
+      'description': d['description'],
+      'price': d['price'],
+      'currency': d['currency'],
+      'negotiable': d['negotiable'],
+      'condition': d['condition'],
+      'status': 'pending',
+    }).eq('id', ad['id']).eq('seller_id', myId);
+    ad['title'] = d['title'];
+    ad['description'] = d['description'];
+    ad['price'] = d['price'];
+    ad['currency'] = d['currency'];
+    ad['negotiable'] = d['negotiable'];
+    ad['condition'] = d['condition'];
+    ad['category_id'] = d['category_id'];
+    ad['governorate_id'] = d['governorate_id'];
+    ad['status'] = 'pending';
+  }
+
+  /// مسح إعلان. بالنسخة الحقيقية يتخفّى (hidden) لأن قاعدة البيانات ما تسمح بالحذف النهائي.
+  static Future<void> deleteAd(Json ad) async {
+    if (kSkipLogin) {
+      Demo.ads.removeWhere((a) => a['id'] == ad['id']);
+      favs.remove('${ad['id']}');
+      return;
+    }
+    await supabase
+        .from('ads')
+        .update({'status': 'hidden'})
+        .eq('id', ad['id'])
+        .eq('seller_id', myId);
+    favs.remove('${ad['id']}');
   }
 
   static Future<void> report(String adId, String reason) async {
@@ -2645,14 +2706,48 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
                   ],
                 ),
                 const SizedBox(height: 22),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: busy ? null : startChat,
-                    icon: const Icon(Icons.chat_bubble_outline),
-                    label: Text(busy ? 'يرجى الانتظار...' : 'تواصل مع البائع'),
+                if ('${ad['seller_id']}' == Repo.myId) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: FilledButton.icon(
+                      onPressed: () async {
+                        if (await openEditAd(context, ad) && mounted) {
+                          setState(() {});
+                        }
+                      },
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('تعديل الإعلان'),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red,
+                        side: const BorderSide(color: Colors.red),
+                      ),
+                      onPressed: () async {
+                        if (await confirmDeleteAd(context, ad) && mounted) {
+                          Navigator.pop(context);
+                        }
+                      },
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('مسح الإعلان'),
+                    ),
+                  ),
+                ] else
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: busy ? null : startChat,
+                      icon: const Icon(Icons.chat_bubble_outline),
+                      label:
+                          Text(busy ? 'يرجى الانتظار...' : 'تواصل مع البائع'),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -2920,8 +3015,51 @@ class _ChatScreenState extends State<ChatScreen> {
 
 // ───────────────────────── نشر إعلان ─────────────────────────
 
+/// يفتح شاشة تعديل الإعلان. يرجع true إذا انحفظ التعديل.
+Future<bool> openEditAd(BuildContext context, Json ad) async {
+  final r = await Navigator.push<bool>(
+    context,
+    MaterialPageRoute(builder: (_) => CreateAdScreen(ad: ad)),
+  );
+  return r == true;
+}
+
+/// يسأل المستخدم ويمسح الإعلان. يرجع true إذا انمسح.
+Future<bool> confirmDeleteAd(BuildContext context, Json ad) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('مسح الإعلان'),
+      content: const Text('متأكد تريد تمسح هذا الإعلان؟ ما تقدر ترجعه.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('إلغاء'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          style: TextButton.styleFrom(foregroundColor: Colors.red),
+          child: const Text('مسح'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  try {
+    await Repo.deleteAd(ad);
+    if (context.mounted) snack(context, 'تم مسح الإعلان');
+    return true;
+  } catch (e) {
+    if (context.mounted) snack(context, 'تعذر مسح الإعلان: $e');
+    return false;
+  }
+}
+
 class CreateAdScreen extends StatefulWidget {
-  const CreateAdScreen({super.key});
+  const CreateAdScreen({super.key, this.ad});
+
+  /// إذا انمرر إعلان تنفتح الشاشة بوضع التعديل.
+  final Json? ad;
 
   @override
   State<CreateAdScreen> createState() => _CreateAdScreenState();
@@ -2942,14 +3080,49 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
   final List<XFile> files = [];
   final List<Uint8List> bytes = [];
 
+  bool get editing => widget.ad != null;
+  // بالنسخة الحقيقية الصور القديمة ما تنحمّل للتعديل، فنخفي اختيار الصور بوضع التعديل
+  bool get canEditImages => !editing || kSkipLogin;
+
   @override
   void initState() {
     super.initState();
+    final a = widget.ad;
+    if (a != null) {
+      title.text = '${a['title'] ?? ''}';
+      desc.text = '${a['description'] ?? ''}';
+      final pr = a['price'];
+      if (pr is num) {
+        price.text = pr == pr.truncate() ? '${pr.truncate()}' : '$pr';
+      }
+      currency = '${a['currency'] ?? 'IQD'}';
+      condition = '${a['condition'] ?? 'unspecified'}';
+      negotiable = a['negotiable'] == true;
+      final c = a['category_id'];
+      if (c is num) categoryId = c.toInt();
+      final g = a['governorate_id'];
+      if (g is num) govId = g.toInt();
+      final im = a['images'];
+      if (im is List && kSkipLogin) {
+        for (final b in im) {
+          if (b is Uint8List) bytes.add(b);
+        }
+      }
+    }
     Repo.categories().then((v) {
       if (mounted) setState(() => cats = v);
     }).catchError((_) {});
     Repo.governorates().then((v) {
-      if (mounted) setState(() => govs = v);
+      if (!mounted) return;
+      setState(() {
+        govs = v;
+        final name = widget.ad?['governorate'];
+        if (govId == null && name is String && name.isNotEmpty) {
+          for (final g in v) {
+            if ('${g['name_ar']}' == name) govId = (g['id'] as num).toInt();
+          }
+        }
+      });
     }).catchError((_) {});
   }
 
@@ -2965,7 +3138,7 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
     try {
       final picked = await ImagePicker().pickMultiImage(imageQuality: 80);
       for (final x in picked) {
-        if (files.length >= 6) break;
+        if (bytes.length >= 6) break;
         files.add(x);
         bytes.add(await x.readAsBytes());
       }
@@ -3003,21 +3176,32 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
     }
     setState(() => busy = true);
     try {
-      await Repo.createAd(
-        {
-          'title': t,
-          'description': d,
-          'price': p,
-          'currency': currency,
-          'negotiable': negotiable,
-          'condition': condition,
-          'category_id': categoryId,
-          'governorate_id': govId,
-          'governorate_name': govName,
-        },
-        files,
-        bytes,
-      );
+      final data = <String, dynamic>{
+        'title': t,
+        'description': d,
+        'price': p,
+        'currency': currency,
+        'negotiable': negotiable,
+        'condition': condition,
+        'category_id': categoryId,
+        'governorate_id': govId,
+        'governorate_name': govName,
+      };
+      if (editing) {
+        await Repo.updateAd(
+          widget.ad!,
+          data,
+          bytes: canEditImages ? bytes : null,
+        );
+        if (!mounted) return;
+        final msg = kSkipLogin
+            ? 'تم حفظ التعديلات'
+            : 'تم حفظ التعديلات وسيظهر الإعلان بعد المراجعة';
+        Navigator.pop(context, true);
+        snack(context, msg);
+        return;
+      }
+      await Repo.createAd(data, files, bytes);
       if (!mounted) return;
       final msg = kSkipLogin
           ? 'تم نشر الإعلان'
@@ -3045,16 +3229,18 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('أضف إعلاناً')),
+    appBar: AppBar(
+      title: Text(editing ? 'تعديل الإعلان' : 'أضف إعلاناً'),
+    ),
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        SizedBox(
+        if (canEditImages) SizedBox(
           height: 92,
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
-              if (files.length < 6)
+              if (bytes.length < 6)
                 InkWell(
                   onTap: pickImages,
                   borderRadius: BorderRadius.circular(14),
@@ -3093,7 +3279,7 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
                       end: 12,
                       child: InkWell(
                         onTap: () => setState(() {
-                          files.removeAt(i);
+                          if (i < files.length) files.removeAt(i);
                           bytes.removeAt(i);
                         }),
                         child: const CircleAvatar(
@@ -3112,7 +3298,9 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
         TextField(controller: title, decoration: deco('عنوان الإعلان', Icons.title)),
         const SizedBox(height: 12),
         DropdownButtonFormField<int>(
-          value: categoryId,
+          value: cats.any((c) => (c['id'] as num).toInt() == categoryId)
+              ? categoryId
+              : null,
           decoration: deco('القسم', Icons.category_outlined),
           items: [
             for (final c in cats)
@@ -3184,7 +3372,9 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<int>(
-          value: govId,
+          value: govs.any((g) => (g['id'] as num).toInt() == govId)
+              ? govId
+              : null,
           decoration: deco('المحافظة', Icons.location_on_outlined),
           items: [
             for (final g in govs)
@@ -3206,7 +3396,11 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
         FilledButton.icon(
           onPressed: busy ? null : submit,
           icon: const Icon(Icons.check_circle_outline),
-          label: Text(busy ? 'يرجى الانتظار...' : 'نشر الإعلان'),
+          label: Text(
+            busy
+                ? 'يرجى الانتظار...'
+                : (editing ? 'حفظ التعديلات' : 'نشر الإعلان'),
+          ),
         ),
         const SizedBox(height: 30),
       ],
@@ -4797,6 +4991,36 @@ class _MyAdsScreenState extends State<MyAdsScreen> {
               'الترويج متاح بعد موافقة الإدارة على الإعلان',
               style: TextStyle(fontSize: 12, color: Colors.black45),
             ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    if (await openEditAd(context, ad) && mounted) reload();
+                  },
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('تعديل'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red,
+                    side: const BorderSide(color: Colors.red),
+                  ),
+                  onPressed: () async {
+                    if (await confirmDeleteAd(context, ad) && mounted) {
+                      reload();
+                    }
+                  },
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('مسح'),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
