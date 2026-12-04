@@ -1006,7 +1006,26 @@ class Repo {
   /// عدد الرسائل غير المقروءة (للشارة الحمراء).
   static final ValueNotifier<int> unread = ValueNotifier<int>(0);
 
+  /// عدد الإشعارات غير المقروءة (نقطة الجرس).
+  static final ValueNotifier<int> unreadNotifs = ValueNotifier<int>(0);
+
+  static Future<void> refreshUnreadNotifs() async {
+    if (kSkipLogin || !loggedIn) {
+      unreadNotifs.value = 0;
+      return;
+    }
+    try {
+      final rows = await supabase
+          .from('notifications')
+          .select('id')
+          .filter('read_at', 'is', null)
+          .limit(100);
+      unreadNotifs.value = (rows as List).length;
+    } catch (_) {}
+  }
+
   static Future<void> refreshUnread() async {
+    refreshUnreadNotifs();
     if (kSkipLogin || !loggedIn) {
       unread.value = 0;
       return;
@@ -1104,6 +1123,7 @@ class Repo {
           .update({'read_at': DateTime.now().toUtc().toIso8601String()})
           .filter('read_at', 'is', null);
     } catch (_) {}
+    unreadNotifs.value = 0;
   }
 
   static Future<List<Json>> messages(String convId) async {
@@ -4020,6 +4040,7 @@ class ProfileHeader extends StatelessWidget {
     VoidCallback onTap, {
     required Color bg,
     required Color fg,
+    ValueListenable<int>? badge,
   }) =>
       Padding(
         padding: const EdgeInsetsDirectional.only(start: 10),
@@ -4034,7 +4055,51 @@ class ProfileHeader extends StatelessWidget {
               child: SizedBox(
                 width: 52,
                 height: 52,
-                child: Icon(icon, size: 24, color: fg),
+                child: badge == null
+                    ? Icon(icon, size: 24, color: fg)
+                    : ValueListenableBuilder<int>(
+                        valueListenable: badge,
+                        builder: (_, n, __) => Stack(
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.none,
+                          children: [
+                            Icon(icon, size: 24, color: fg),
+                            if (n > 0)
+                              PositionedDirectional(
+                                top: 8,
+                                end: 8,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1,
+                                  ),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 18,
+                                    minHeight: 18,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE53935),
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    n > 9 ? '9+' : '$n',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      height: 1.3,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
               ),
             ),
           ),
@@ -4111,7 +4176,9 @@ class ProfileHeader extends StatelessWidget {
             ),
             squareBtn(context, Icons.notifications_none_rounded, 'الإشعارات',
                 onNotifications,
-                bg: const Color(0xFFE6E2FF), fg: primary),
+                bg: const Color(0xFFE6E2FF),
+                fg: primary,
+                badge: Repo.unreadNotifs),
             squareBtn(
                 context, Icons.favorite_border_rounded, 'المفضلة', onFavorites,
                 bg: const Color(0xFFFFE1EE), fg: const Color(0xFFE11D74)),
