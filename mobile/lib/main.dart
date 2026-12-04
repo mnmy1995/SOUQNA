@@ -2817,7 +2817,12 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
       await Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => ChatScreen(convId: convId, title: '${ad['title']}'),
+          builder: (_) => ChatScreen(
+            convId: convId,
+            title: '${ad['title']}',
+            name: '${sellerInfo['display_name'] ?? ''}'.trim(),
+            avatarUrl: sellerInfo['avatar_url'] as String?,
+          ),
         ),
       );
     } catch (e) {
@@ -3170,7 +3175,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             : null,
                       ),
                       title: Text(
-                        '${c['title']}',
+                        who.isEmpty ? 'مستخدم سوقنا' : who,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -3178,14 +3183,25 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               unread > 0 ? FontWeight.w800 : FontWeight.w600,
                         ),
                       ),
-                      subtitle: Text(
-                        who.isEmpty ? '${c['last']}' : '$who: ${c['last']}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: unread > 0 ? Colors.black87 : null,
-                          fontWeight: unread > 0 ? FontWeight.w600 : null,
-                        ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${c['title']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11, color: primary),
+                          ),
+                          Text(
+                            '${c['last']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: unread > 0 ? Colors.black87 : null,
+                              fontWeight: unread > 0 ? FontWeight.w600 : null,
+                            ),
+                          ),
+                        ],
                       ),
                       trailing: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -3201,16 +3217,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           if (unread > 0) ...[
                             const SizedBox(height: 4),
                             Container(
-                              constraints: const BoxConstraints(minWidth: 20),
-                              height: 20,
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                              alignment: Alignment.center,
+                              constraints: const BoxConstraints(minWidth: 22),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
                                 color: Colors.red,
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: mat.Text(
                                 '$unread',
+                                textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 11,
@@ -3228,6 +3244,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             builder: (_) => ChatScreen(
                               convId: '${c['id']}',
                               title: '${c['title']}',
+                              name: who,
+                              avatarUrl: c['avatar_url'] as String?,
                             ),
                           ),
                         );
@@ -3243,9 +3261,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
 }
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.convId, required this.title});
+  const ChatScreen({
+    super.key,
+    required this.convId,
+    required this.title,
+    this.name = '',
+    this.avatarUrl,
+  });
   final String convId;
-  final String title;
+  final String title; // عنوان الإعلان
+  final String name; // اسم الطرف الآخر
+  final String? avatarUrl;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -3299,7 +3325,43 @@ class _ChatScreenState extends State<ChatScreen> {
     final items = msgs.reversed.toList();
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: primarySoft,
+              backgroundImage: (widget.avatarUrl != null &&
+                      widget.avatarUrl!.isNotEmpty)
+                  ? NetworkImage(widget.avatarUrl!)
+                  : null,
+              child: (widget.avatarUrl == null || widget.avatarUrl!.isEmpty)
+                  ? const Icon(Icons.person_outline, color: primary, size: 20)
+                  : null,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.name.isEmpty ? 'مستخدم سوقنا' : widget.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: primary),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
       body: Column(
         children: [
