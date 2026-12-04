@@ -335,6 +335,10 @@ const Map<String, String> _en = {
   'دينار عراقي': 'IQD',
   'تبرع للتطبيق': 'Donate to the app',
   'ادعم سوقنا': 'Support Souqna',
+  'شحن المحفظة': 'Top up wallet',
+  'ستحصل على': 'You will get',
+  'تم شحن المحفظة': 'Wallet topped up',
+  'تأكيد الشحن': 'Confirm top-up',
   'بنقاط التطبيق': 'With app points',
   'بالماستر كارد': 'With Mastercard',
   'عدد النقاط': 'Number of points',
@@ -1154,6 +1158,12 @@ class Repo {
   /// تبرع بالبطاقة. لحد ما تنربط بوابة دفع حقيقية ما يتم أي سحب.
   /// لا ترسل رقم البطاقة لأي مكان إلا لبوابة دفع معتمدة.
   static Future<void> donateByCard(int amountIQD) async {
+    throw Exception('GATEWAY_NOT_CONNECTED');
+  }
+
+  /// شحن المحفظة بالبطاقة. لازم بوابة دفع حقيقية، وبعد نجاح الدفع تنضاف النقاط
+  /// (المبلغ ÷ kPointValueIQD) من السيرفر مو من التطبيق.
+  static Future<void> topUpByCard(int amountIQD) async {
     throw Exception('GATEWAY_NOT_CONNECTED');
   }
 
@@ -3554,12 +3564,12 @@ class _PointsWalletCardState extends State<PointsWalletCard> {
     if (mounted) setState(() => points = v);
   }
 
-  Future<void> openDonate() async {
+  Future<void> openDonate({bool topUp = false}) async {
     final changed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => DonateSheet(points: points ?? 0),
+      builder: (_) => DonateSheet(points: points ?? 0, topUp: topUp),
     );
     if (changed == true) await load();
   }
@@ -3738,11 +3748,11 @@ class _PointsWalletCardState extends State<PointsWalletCard> {
             width: double.infinity,
             height: 52,
             child: OutlinedButton.icon(
-              onPressed: openDonate,
-              icon: const Icon(Icons.favorite_rounded,
+              onPressed: () => openDonate(topUp: true),
+              icon: const Icon(Icons.account_balance_wallet_rounded,
                   color: Color(0xFFEC4899), size: 22),
               label: const Text(
-                'تبرع للتطبيق',
+                'شحن المحفظة',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -3766,8 +3776,9 @@ class _PointsWalletCardState extends State<PointsWalletCard> {
 
 /// نافذة التبرع: إما بنقاط التطبيق أو بالماستر كارد.
 class DonateSheet extends StatefulWidget {
-  const DonateSheet({super.key, required this.points});
+  const DonateSheet({super.key, required this.points, this.topUp = false});
   final int points;
+  final bool topUp;
 
   @override
   State<DonateSheet> createState() => _DonateSheetState();
@@ -3855,10 +3866,14 @@ class _DonateSheetState extends State<DonateSheet> {
     if (cvv.length != 3) return snack(context, 'رمز CVV غير صحيح');
     setState(() => busy = true);
     try {
-      await Repo.donateByCard(amount);
+      if (widget.topUp) {
+        await Repo.topUpByCard(amount);
+      } else {
+        await Repo.donateByCard(amount);
+      }
       if (!mounted) return;
       Navigator.pop(context, true);
-      snack(context, 'شكراً لتبرعك!');
+      snack(context, widget.topUp ? 'تم شحن المحفظة' : 'شكراً لتبرعك!');
     } catch (_) {
       if (mounted) {
         setState(() => busy = false);
@@ -3966,6 +3981,7 @@ class _DonateSheetState extends State<DonateSheet> {
             controller: amountCtl,
             keyboardType: TextInputType.number,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) => setState(() {}),
             decoration: deco('المبلغ بالدينار', suffix: 'دينار عراقي'),
           ),
           const SizedBox(height: 8),
@@ -3975,10 +3991,36 @@ class _DonateSheetState extends State<DonateSheet> {
               spacing: 8,
               children: [
                 for (final v in [5000, 10000, 25000])
-                  chip(fmtNum(v), () => amountCtl.text = '$v'),
+                  chip(fmtNum(v), () {
+                    amountCtl.text = '$v';
+                    setState(() {});
+                  }),
               ],
             ),
           ),
+          if (widget.topUp) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('ستحصل على',
+                      style: TextStyle(color: Colors.black54)),
+                  const SizedBox(width: 6),
+                  mat.Text(
+                    fmtNum(((int.tryParse(normalizeDigits(amountCtl.text)) ?? 0) /
+                            kPointValueIQD)
+                        .floor()),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, color: primary),
+                  ),
+                  const SizedBox(width: 5),
+                  const Text('نقطة', style: TextStyle(color: Colors.black54)),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           TextField(
             controller: numberCtl,
@@ -4063,28 +4105,33 @@ class _DonateSheetState extends State<DonateSheet> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                const Text(
-                  'ادعم سوقنا',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+                Text(
+                  widget.topUp ? 'شحن المحفظة' : 'ادعم سوقنا',
+                  style: const TextStyle(
+                      fontSize: 20, fontWeight: FontWeight.w900),
                 ),
                 const SizedBox(height: 14),
-                Row(
-                  children: [
-                    modeButton('بنقاط التطبيق', Icons.stars_rounded, !byCard,
-                        () => setState(() => byCard = false)),
-                    const SizedBox(width: 10),
-                    modeButton('بالماستر كارد', Icons.credit_card_rounded,
-                        byCard, () => setState(() => byCard = true)),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                byCard ? cardForm() : pointsForm(),
+                if (!widget.topUp) ...[
+                  Row(
+                    children: [
+                      modeButton('بنقاط التطبيق', Icons.stars_rounded, !byCard,
+                          () => setState(() => byCard = false)),
+                      const SizedBox(width: 10),
+                      modeButton('بالماستر كارد', Icons.credit_card_rounded,
+                          byCard, () => setState(() => byCard = true)),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                (byCard || widget.topUp) ? cardForm() : pointsForm(),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
                   height: 52,
                   child: FilledButton(
-                    onPressed: busy ? null : (byCard ? submitCard : submitPoints),
+                    onPressed: busy
+                        ? null
+                        : ((byCard || widget.topUp) ? submitCard : submitPoints),
                     style: FilledButton.styleFrom(
                       backgroundColor: primary,
                       shape: RoundedRectangleBorder(
@@ -4098,9 +4145,9 @@ class _DonateSheetState extends State<DonateSheet> {
                             child: CircularProgressIndicator(
                                 strokeWidth: 2.5, color: Colors.white),
                           )
-                        : const Text(
-                            'تأكيد التبرع',
-                            style: TextStyle(
+                        : Text(
+                            widget.topUp ? 'تأكيد الشحن' : 'تأكيد التبرع',
+                            style: const TextStyle(
                                 fontSize: 16, fontWeight: FontWeight.w800),
                           ),
                   ),
