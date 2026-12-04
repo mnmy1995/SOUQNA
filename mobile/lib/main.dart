@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/material.dart' as mat show Text;
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart' show NumberFormat;
@@ -21,6 +22,9 @@ const primarySoft = Color(0xFFEEEBFF);
 const accent = Color(0xFFFF7A1A);
 const priceColor = Color(0xFFE8590C);
 const pageBg = Color(0xFFF6F5FB);
+
+/// قيمة النقطة الواحدة بالدينار العراقي. غيّر الرقم هنا فقط وكل التطبيق يتحدث.
+const int kPointValueIQD = 100;
 
 typedef Json = Map<String, dynamic>;
 
@@ -326,6 +330,28 @@ const Map<String, String> _en = {
   'رصيد النقاط': 'Points balance',
   'استخدم النقاط لترويج إعلاناتك وزيادة ظهورها': 'Use points to promote your ads and get more views',
   'نقطة': 'points',
+  'رصيدي بالنقاط': 'My points balance',
+  'تساوي': 'Worth',
+  'دينار عراقي': 'IQD',
+  'تبرع للتطبيق': 'Donate to the app',
+  'ادعم سوقنا': 'Support Souqna',
+  'بنقاط التطبيق': 'With app points',
+  'بالماستر كارد': 'With Mastercard',
+  'عدد النقاط': 'Number of points',
+  'المبلغ بالدينار': 'Amount in IQD',
+  'رقم البطاقة': 'Card number',
+  'اسم حامل البطاقة': 'Cardholder name',
+  'تاريخ الانتهاء (MM/YY)': 'Expiry (MM/YY)',
+  'تأكيد التبرع': 'Confirm donation',
+  'شكراً لتبرعك!': 'Thank you for your donation!',
+  'أدخل عدد النقاط': 'Enter the number of points',
+  'رقم البطاقة غير صحيح': 'Invalid card number',
+  'تاريخ الانتهاء غير صحيح': 'Invalid expiry date',
+  'رمز CVV غير صحيح': 'Invalid CVV',
+  'أدخل اسم حامل البطاقة': 'Enter the cardholder name',
+  'أدخل المبلغ': 'Enter the amount',
+  'الدفع بالبطاقة غير مفعّل بعد، سيتم ربط بوابة الدفع قريباً': 'Card payments are not enabled yet; a payment gateway will be connected soon',
+  'بياناتك ما تنحفظ بالتطبيق': 'Your card details are not saved in the app',
   'ما نشرت أي إعلان بعد': 'You haven\'t posted any ads yet',
   'ترويج الإعلان': 'Promote ad',
   'تمديد الترويج': 'Extend promotion',
@@ -1106,6 +1132,29 @@ class Repo {
     } catch (_) {
       return 0;
     }
+  }
+
+  /// تبرع بنقاط التطبيق. يرجع الرصيد الجديد.
+  static Future<int> donatePoints(int amount) async {
+    if (amount <= 0) throw Exception('INVALID_AMOUNT');
+    if (kSkipLogin) {
+      if (LocalProfile.points < amount) {
+        throw Exception('NOT_ENOUGH_POINTS');
+      }
+      LocalProfile.points -= amount;
+      return LocalProfile.points;
+    }
+    final r = await supabase.rpc(
+      'donate_points',
+      params: {'p_points': amount},
+    );
+    return (r as num).toInt();
+  }
+
+  /// تبرع بالبطاقة. لحد ما تنربط بوابة دفع حقيقية ما يتم أي سحب.
+  /// لا ترسل رقم البطاقة لأي مكان إلا لبوابة دفع معتمدة.
+  static Future<void> donateByCard(int amountIQD) async {
+    throw Exception('GATEWAY_NOT_CONNECTED');
   }
 
   static Future<int> promoteAd(Json ad, int days, int cost) async {
@@ -3392,23 +3441,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final lang = _LangScope.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'حسابي',
-          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-        ),
-      ),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 130),
         children: [
           ProfileHeader(
             future: future,
-            topPadding: 6,
+            topPadding: 14,
             onAvatarTap: changeAvatar,
             onNotifications: () => snack(context, 'لا توجد إشعارات جديدة'),
             onFavorites: () => openFavorites(context),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
+          const PointsWalletCard(),
+          const SizedBox(height: 14),
           Container(
             margin: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
@@ -3478,6 +3523,592 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+// ───────────────────────── بطاقة الرصيد + التبرع ─────────────────────────
+
+String fmtNum(num n) => NumberFormat('#,###').format(n);
+
+/// بطاقة رصيد النقاط (بتدرج لوني) مع قيمتها بالدينار العراقي وزر التبرع.
+class PointsWalletCard extends StatefulWidget {
+  const PointsWalletCard({super.key});
+
+  @override
+  State<PointsWalletCard> createState() => _PointsWalletCardState();
+}
+
+class _PointsWalletCardState extends State<PointsWalletCard> {
+  int? points;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    final v = await Repo.points();
+    if (mounted) setState(() => points = v);
+  }
+
+  Future<void> openDonate() async {
+    final changed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => DonateSheet(points: points ?? 0),
+    );
+    if (changed == true) await load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = points ?? 0;
+    final card = Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        gradient: const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [Color(0xFF4F46E5), Color(0xFF8B5CF6), Color(0xFFEC4899)],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x554F46E5),
+            blurRadius: 22,
+            offset: Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Stack(
+        clipBehavior: Clip.hardEdge,
+        children: [
+          // دوائر زخرفية شفافة
+          PositionedDirectional(
+            top: -40,
+            start: -30,
+            child: Container(
+              width: 130,
+              height: 130,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: Color(0x1FFFFFFF),
+              ),
+            ),
+          ),
+          PositionedDirectional(
+            bottom: -50,
+            end: 60,
+            child: Container(
+              width: 110,
+              height: 110,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: Color(0x14FFFFFF),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon3D(
+                      icon: Icons.stars_rounded,
+                      colors: [Color(0xFFFFE08A), Color(0xFFF59E0B)],
+                      size: 44,
+                    ),
+                    const SizedBox(width: 10),
+                    const Text(
+                      'رصيدي بالنقاط',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    mat.Text(
+                      fmtNum(p),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 38,
+                        fontWeight: FontWeight.w900,
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'نقطة',
+                      style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 15),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: const Color(0x2EFFFFFF),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'تساوي',
+                            style: TextStyle(
+                                color: Color(0xCCFFFFFF), fontSize: 12.5),
+                          ),
+                          const SizedBox(width: 6),
+                          mat.Text(
+                            fmtNum(p * kPointValueIQD),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          const Text(
+                            'دينار عراقي',
+                            style: TextStyle(
+                                color: Color(0xCCFFFFFF), fontSize: 12.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: openDonate,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 9),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.volunteer_activism_rounded,
+                                  size: 18, color: Color(0xFFEC4899)),
+                              SizedBox(width: 6),
+                              Text(
+                                'تبرع للتطبيق',
+                                style: TextStyle(
+                                  color: primaryDark,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    return Column(
+      children: [
+        card,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: OutlinedButton.icon(
+              onPressed: openDonate,
+              icon: const Icon(Icons.favorite_rounded,
+                  color: Color(0xFFEC4899), size: 22),
+              label: const Text(
+                'تبرع للتطبيق',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: primaryDark,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFFC4B5FD), width: 1.5),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// نافذة التبرع: إما بنقاط التطبيق أو بالماستر كارد.
+class DonateSheet extends StatefulWidget {
+  const DonateSheet({super.key, required this.points});
+  final int points;
+
+  @override
+  State<DonateSheet> createState() => _DonateSheetState();
+}
+
+class _DonateSheetState extends State<DonateSheet> {
+  bool byCard = false;
+  bool busy = false;
+  final pointsCtl = TextEditingController();
+  final amountCtl = TextEditingController();
+  final numberCtl = TextEditingController();
+  final nameCtl = TextEditingController();
+  final expiryCtl = TextEditingController();
+  final cvvCtl = TextEditingController();
+
+  @override
+  void dispose() {
+    pointsCtl.dispose();
+    amountCtl.dispose();
+    numberCtl.dispose();
+    nameCtl.dispose();
+    expiryCtl.dispose();
+    cvvCtl.dispose();
+    super.dispose();
+  }
+
+  int get pointsValue => int.tryParse(normalizeDigits(pointsCtl.text)) ?? 0;
+
+  bool luhnOk(String digits) {
+    var sum = 0;
+    var alt = false;
+    for (var i = digits.length - 1; i >= 0; i--) {
+      var d = int.parse(digits[i]);
+      if (alt) {
+        d *= 2;
+        if (d > 9) d -= 9;
+      }
+      sum += d;
+      alt = !alt;
+    }
+    return sum % 10 == 0;
+  }
+
+  bool expiryOk(String v) {
+    final m = RegExp(r'^(\d{2})/(\d{2})$').firstMatch(v);
+    if (m == null) return false;
+    final mm = int.parse(m.group(1)!);
+    final yy = 2000 + int.parse(m.group(2)!);
+    if (mm < 1 || mm > 12) return false;
+    final now = DateTime.now();
+    return yy > now.year || (yy == now.year && mm >= now.month);
+  }
+
+  Future<void> submitPoints() async {
+    final n = pointsValue;
+    if (n <= 0) return snack(context, 'أدخل عدد النقاط');
+    if (n > widget.points) return snack(context, 'رصيدك من النقاط غير كافٍ');
+    setState(() => busy = true);
+    try {
+      await Repo.donatePoints(n);
+      if (!mounted) return;
+      Navigator.pop(context, true);
+      snack(context, 'شكراً لتبرعك!');
+    } catch (e) {
+      if (mounted) {
+        setState(() => busy = false);
+        snack(context, 'تعذر التبرع: $e');
+      }
+    }
+  }
+
+  Future<void> submitCard() async {
+    final amount = int.tryParse(normalizeDigits(amountCtl.text)) ?? 0;
+    final digits = normalizeDigits(numberCtl.text).replaceAll(RegExp(r'\D'), '');
+    final expiry = normalizeDigits(expiryCtl.text).trim();
+    final cvv = normalizeDigits(cvvCtl.text).trim();
+    if (amount <= 0) return snack(context, 'أدخل المبلغ');
+    if (digits.length != 16 || !luhnOk(digits)) {
+      return snack(context, 'رقم البطاقة غير صحيح');
+    }
+    if (nameCtl.text.trim().isEmpty) {
+      return snack(context, 'أدخل اسم حامل البطاقة');
+    }
+    if (!expiryOk(expiry)) return snack(context, 'تاريخ الانتهاء غير صحيح');
+    if (cvv.length != 3) return snack(context, 'رمز CVV غير صحيح');
+    setState(() => busy = true);
+    try {
+      await Repo.donateByCard(amount);
+      if (!mounted) return;
+      Navigator.pop(context, true);
+      snack(context, 'شكراً لتبرعك!');
+    } catch (_) {
+      if (mounted) {
+        setState(() => busy = false);
+        snack(context,
+            'الدفع بالبطاقة غير مفعّل بعد، سيتم ربط بوابة الدفع قريباً');
+      }
+    }
+  }
+
+  Widget modeButton(String label, IconData icon, bool selected, VoidCallback f) =>
+      Expanded(
+        child: GestureDetector(
+          onTap: busy ? null : f,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              gradient: selected
+                  ? const LinearGradient(
+                      colors: [Color(0xFF4F46E5), Color(0xFF8B5CF6)])
+                  : null,
+              color: selected ? null : const Color(0xFFF1F1F5),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon,
+                    size: 20, color: selected ? Colors.white : Colors.black54),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: selected ? Colors.white : Colors.black87,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget chip(String label, VoidCallback onTap) => ActionChip(
+        label: mat.Text(label),
+        onPressed: onTap,
+        backgroundColor: primarySoft,
+        side: BorderSide.none,
+      );
+
+  InputDecoration deco(String label, {String? suffix}) => InputDecoration(
+        labelText: tt(context, label),
+        suffixText: suffix == null ? null : tt(context, suffix),
+        filled: true,
+        fillColor: const Color(0xFFF6F5FB),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
+        ),
+      );
+
+  Widget pointsForm() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: pointsCtl,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) => setState(() {}),
+            decoration: deco('عدد النقاط', suffix: 'نقطة'),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final v in [10, 50, 100])
+                if (v <= widget.points)
+                  chip('$v', () {
+                    pointsCtl.text = '$v';
+                    setState(() {});
+                  }),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Text('تساوي', style: TextStyle(color: Colors.black54)),
+              const SizedBox(width: 6),
+              mat.Text(
+                fmtNum(pointsValue * kPointValueIQD),
+                style: const TextStyle(
+                    fontWeight: FontWeight.w800, color: priceColor),
+              ),
+              const SizedBox(width: 5),
+              const Text('دينار عراقي',
+                  style: TextStyle(color: Colors.black54)),
+            ],
+          ),
+        ],
+      );
+
+  Widget cardForm() => Column(
+        children: [
+          TextField(
+            controller: amountCtl,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: deco('المبلغ بالدينار', suffix: 'دينار عراقي'),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Wrap(
+              spacing: 8,
+              children: [
+                for (final v in [5000, 10000, 25000])
+                  chip(fmtNum(v), () => amountCtl.text = '$v'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: numberCtl,
+            keyboardType: TextInputType.number,
+            textDirection: TextDirection.ltr,
+            maxLength: 19,
+            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]'))],
+            decoration: deco('رقم البطاقة').copyWith(counterText: ''),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: nameCtl,
+            textCapitalization: TextCapitalization.characters,
+            decoration: deco('اسم حامل البطاقة'),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: expiryCtl,
+                  keyboardType: TextInputType.number,
+                  textDirection: TextDirection.ltr,
+                  maxLength: 5,
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9/]'))],
+                  decoration: deco('تاريخ الانتهاء (MM/YY)')
+                      .copyWith(counterText: ''),
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 110,
+                child: TextField(
+                  controller: cvvCtl,
+                  keyboardType: TextInputType.number,
+                  textDirection: TextDirection.ltr,
+                  obscureText: true,
+                  maxLength: 3,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: deco('CVV').copyWith(counterText: ''),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: const [
+              Icon(Icons.lock_outline_rounded, size: 15, color: Colors.black45),
+              SizedBox(width: 6),
+              Text('بياناتك ما تنحفظ بالتطبيق',
+                  style: TextStyle(fontSize: 12, color: Colors.black45)),
+            ],
+          ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.black12,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'ادعم سوقنا',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    modeButton('بنقاط التطبيق', Icons.stars_rounded, !byCard,
+                        () => setState(() => byCard = false)),
+                    const SizedBox(width: 10),
+                    modeButton('بالماستر كارد', Icons.credit_card_rounded,
+                        byCard, () => setState(() => byCard = true)),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                byCard ? cardForm() : pointsForm(),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: FilledButton(
+                    onPressed: busy ? null : (byCard ? submitCard : submitPoints),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: primary,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                    child: busy
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2.5, color: Colors.white),
+                          )
+                        : const Text(
+                            'تأكيد التبرع',
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w800),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
