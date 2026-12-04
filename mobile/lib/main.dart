@@ -336,6 +336,11 @@ const Map<String, String> _en = {
   'تبرع للتطبيق': 'Donate to the app',
   'ادعم سوقنا': 'Support Souqna',
   'شحن المحفظة': 'Top up wallet',
+  'خمسة آلاف': 'Five thousand',
+  'عشرة آلاف': 'Ten thousand',
+  'خمسة وعشرون ألف': 'Twenty-five thousand',
+  'خمسون ألف': 'Fifty thousand',
+  'مئة ألف': 'One hundred thousand',
   'ستحصل على': 'You will get',
   'تم شحن المحفظة': 'Wallet topped up',
   'تأكيد الشحن': 'Confirm top-up',
@@ -3553,6 +3558,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
 String fmtNum(num n) => NumberFormat('#,###').format(n);
 
+/// مبالغ الشحن السريعة بالدينار مع كتابتها بالحروف.
+const Map<int, String> kTopUpAmounts = {
+  5000: 'خمسة آلاف',
+  10000: 'عشرة آلاف',
+  25000: 'خمسة وعشرون ألف',
+  50000: 'خمسون ألف',
+  100000: 'مئة ألف',
+};
+
 /// بطاقة رصيد النقاط (بتدرج لوني) مع قيمتها بالدينار العراقي وزر التبرع.
 class PointsWalletCard extends StatefulWidget {
   const PointsWalletCard({super.key});
@@ -3573,6 +3587,16 @@ class _PointsWalletCardState extends State<PointsWalletCard> {
   Future<void> load() async {
     final v = await Repo.points();
     if (mounted) setState(() => points = v);
+  }
+
+  Future<void> openPromote() async {
+    if (!await ensureLogin(context)) return;
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const MyAdsScreen()),
+    );
+    if (mounted) await load();
   }
 
   Future<void> openDonate({bool topUp = false}) async {
@@ -3780,6 +3804,39 @@ class _PointsWalletCardState extends State<PointsWalletCard> {
             ),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+          child: Material(
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: openPromote,
+              child: Ink(
+                height: 52,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFFFF7A1A), Color(0xFFFF4D6D)],
+                  ),
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.campaign_rounded, color: Colors.white, size: 24),
+                    SizedBox(width: 8),
+                    Text(
+                      'ترويج الإعلان',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -3928,6 +3985,35 @@ class _DonateSheetState extends State<DonateSheet> {
         ),
       );
 
+  Widget amountChip(int v, String words) => Material(
+        color: primarySoft,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () {
+            amountCtl.text = '$v';
+            setState(() {});
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                mat.Text(
+                  fmtNum(v),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w800, color: primaryDark),
+                ),
+                Text(
+                  words,
+                  style: const TextStyle(fontSize: 11, color: Colors.black54),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
   Widget chip(String label, VoidCallback onTap) => ActionChip(
         label: mat.Text(label),
         onPressed: onTap,
@@ -4001,11 +4087,8 @@ class _DonateSheetState extends State<DonateSheet> {
             child: Wrap(
               spacing: 8,
               children: [
-                for (final v in [5000, 10000, 25000])
-                  chip(fmtNum(v), () {
-                    amountCtl.text = '$v';
-                    setState(() {});
-                  }),
+                for (final e in kTopUpAmounts.entries)
+                  amountChip(e.key, e.value),
               ],
             ),
           ),
