@@ -42,9 +42,6 @@ Future<void> main() async {
     return;
   }
   await Supabase.initialize(url: url, anonKey: anon);
-  // لحد ما نضيف تسجيل الدخول برقم الهاتف: كل جهاز ياخذ حساب تلقائي (anonymous)
-  // حتى تنحفظ الإعلانات والرصيد والبروفايل بقاعدة البيانات.
-  await Repo.ensureSession();
   runApp(const SouqnaApp());
 }
 
@@ -114,7 +111,7 @@ class SouqnaApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         ),
       ),
-      home: const MainShell(),
+      home: Repo.loggedIn ? const MainShell() : const PhoneLoginScreen(),
     ),
   );
 }
@@ -791,11 +788,33 @@ class Demo {
 // ───────────────────────── طبقة البيانات ─────────────────────────
 
 class Repo {
-  static Future<void> ensureSession() async {
-    if (kSkipLogin || supabase.auth.currentUser != null) return;
+  /// رقم الهاتف بصيغة دولية (964...) أو null إذا غير صالح.
+  static String? normalizePhone(String raw) {
+    var d = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (d.startsWith('00')) d = d.substring(2);
+    if (d.startsWith('0')) d = '964${d.substring(1)}';
+    if (d.length < 11 || d.length > 15) return null;
+    return d;
+  }
+
+  /// Supabase يحتاج إيميل للدخول بكلمة مرور، فنحوّل رقم الهاتف لإيميل داخلي.
+  static String phoneEmail(String digits) => '$digits@phone.souqna.app';
+
+  /// إنشاء حساب برقم الهاتف + كلمة المرور (بدون رمز تحقق).
+  static Future<void> signUpWithPhone(String digits, String password) async {
+    final res = await supabase.auth
+        .signUp(email: phoneEmail(digits), password: password);
+    if (res.session == null) throw Exception('CONFIRMATION_REQUIRED');
     try {
-      await supabase.auth.signInAnonymously();
+      await supabase
+          .from('profiles')
+          .update({'phone': '+$digits'}).eq('id', res.user!.id);
     } catch (_) {}
+  }
+
+  static Future<void> signInWithPhone(String digits, String password) async {
+    await supabase.auth
+        .signInWithPassword(email: phoneEmail(digits), password: password);
   }
 
   /// اسم وصورة البائع (عرض عام بدون رقم الهاتف).
@@ -818,7 +837,10 @@ class Repo {
     }
   }
 
-  static bool get loggedIn => kSkipLogin || supabase.auth.currentUser != null;
+  static bool get loggedIn =>
+      kSkipLogin ||
+      (supabase.auth.currentUser != null &&
+          !(supabase.auth.currentUser!.isAnonymous));
   static String get myId =>
       kSkipLogin ? 'me' : (supabase.auth.currentUser?.id ?? '');
 
@@ -1322,7 +1344,6 @@ class Repo {
     }
     await supabase.rpc('delete_my_account');
     await supabase.auth.signOut();
-    await ensureSession();
     favs.clear();
   }
 
@@ -1427,42 +1448,49 @@ class PhoneLoginScreen extends StatefulWidget {
 }
 
 class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
-  final phone = TextEditingController(text: '+964');
-  final otp = TextEditingController();
-  bool sent = false, busy = false;
+  final phone = TextEditingController();
+  final pass = TextEditingController();
+  bool registerMode = false, busy = false, hide = true;
 
-  Future<void> sendCode() async {
-    setState(() => busy = true);
-    try {
-      await supabase.auth.signInWithOtp(phone: phone.text.trim());
-      setState(() => sent = true);
-      if (mounted) {
-        snack(context, 'تم إرسال رمز التحقق إذا كان الرقم صالحاً');
-      }
-    } catch (e) {
-      if (mounted) snack(context, 'تعذر إرسال الرمز: $e');
-    } finally {
-      if (mounted) setState(() => busy = false);
+  Future<void> submit() async {
+    final digits = Repo.normalizePhone(phone.text);
+    if (digits == null) {
+      snack(context, 'اكتب رقم الهاتف بشكل صحيح مثل 07701234567');
+      return;
     }
-  }
-
-  Future<void> verify() async {
+    if (pass.text.length < 6) {
+      snack(context, 'كلمة المرور لازم تكون 6 أحرف أو أرقام على الأقل');
+      return;
+    }
     setState(() => busy = true);
     try {
-      await supabase.auth.verifyOTP(
-        phone: phone.text.trim(),
-        token: otp.text.trim(),
-        type: OtpType.sms,
-      );
+      if (registerMode) {
+        await Repo.signUpWithPhone(digits, pass.text);
+      } else {
+        await Repo.signInWithPhone(digits, pass.text);
+      }
       await Repo.loadFavs();
-      if (mounted) {
-        Navigator.pushReplacement(
-          context,
+      if (!mounted) return;
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(true);
+      } else {
+        Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => const MainShell()),
         );
       }
     } catch (e) {
-      if (mounted) snack(context, 'رمز غير صحيح أو منتهي: $e');
+      final m = '$e'.toLowerCase();
+      String msg;
+      if (m.contains('confirmation_required')) {
+        msg = 'التسجيل يحتاج تفعيل: عطّل Confirm email من إعدادات Supabase';
+      } else if (m.contains('already') || m.contains('registered')) {
+        msg = 'هذا الرقم مسجّل من قبل، سجّل دخول';
+      } else if (m.contains('invalid login') || m.contains('invalid_credentials')) {
+        msg = 'رقم الهاتف أو كلمة المرور غير صحيحة';
+      } else {
+        msg = 'تعذر الدخول: $e';
+      }
+      if (mounted) snack(context, msg);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1470,7 +1498,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(),
+    appBar: Navigator.of(context).canPop() ? AppBar() : null,
     body: SafeArea(
       child: Center(
         child: SingleChildScrollView(
@@ -1489,34 +1517,50 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
               TextField(
                 controller: phone,
                 keyboardType: TextInputType.phone,
-                decoration: InputDecoration(
-                  labelText: tt(context, 'رقم الهاتف مع مفتاح الدولة'),
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(
+                  labelText: 'رقم الهاتف',
+                  hintText: '07701234567',
                   prefixIcon: Icon(Icons.phone_outlined),
                   border: OutlineInputBorder(),
                 ),
               ),
-              if (sent) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: otp,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: tt(context, 'رمز التحقق OTP'),
-                    prefixIcon: Icon(Icons.sms_outlined),
-                    border: OutlineInputBorder(),
+              const SizedBox(height: 12),
+              TextField(
+                controller: pass,
+                obscureText: hide,
+                onSubmitted: (_) => busy ? null : submit(),
+                decoration: InputDecoration(
+                  labelText: 'كلمة المرور',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    icon: Icon(hide ? Icons.visibility_off : Icons.visibility),
+                    onPressed: () => setState(() => hide = !hide),
                   ),
                 ),
-              ],
+              ),
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
+                height: 50,
                 child: FilledButton(
-                  onPressed: busy ? null : (sent ? verify : sendCode),
+                  onPressed: busy ? null : submit,
                   child: Text(
                     busy
                         ? 'يرجى الانتظار...'
-                        : (sent ? 'تحقق ودخول' : 'إرسال رمز التحقق'),
+                        : (registerMode ? 'إنشاء حساب' : 'تسجيل الدخول'),
                   ),
+                ),
+              ),
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => setState(() => registerMode = !registerMode),
+                child: Text(
+                  registerMode
+                      ? 'عندي حساب؟ سجّل دخول'
+                      : 'مستخدم جديد؟ أنشئ حساب',
                 ),
               ),
             ],
@@ -3996,12 +4040,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
         LocalProfile.clearIdentity();
       } else {
         await supabase.auth.signOut();
-        await Repo.ensureSession();
       }
       Repo.favs.clear();
       if (mounted) {
-        reload();
-        snack(context, 'تم تسجيل الخروج');
+        if (kSkipLogin) {
+          reload();
+          snack(context, 'تم تسجيل الخروج');
+        } else {
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const PhoneLoginScreen()),
+            (_) => false,
+          );
+        }
       }
     } catch (e) {
       if (mounted) snack(context, 'تعذر تسجيل الخروج: $e');
@@ -4019,8 +4069,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       await Repo.deleteAccount();
       if (mounted) {
-        reload();
-        snack(context, 'تم حذف حسابك');
+        if (kSkipLogin) {
+          reload();
+          snack(context, 'تم حذف حسابك');
+        } else {
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const PhoneLoginScreen()),
+            (_) => false,
+          );
+        }
       }
     } catch (e) {
       if (mounted) snack(context, 'تعذر حذف الحساب: $e');
