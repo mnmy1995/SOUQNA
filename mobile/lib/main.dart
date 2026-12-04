@@ -13,7 +13,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// true  = تخطي تسجيل الدخول: التطبيق يشتغل كامل بوضع تجريبي (بدون Supabase).
 /// false = يرجع تسجيل الدخول برقم الهاتف + OTP ويشتغل على Supabase الحقيقي.
-const bool kSkipLogin = true;
+const bool kSkipLogin = false;
 
 SupabaseClient get supabase => Supabase.instance.client;
 const primary = Color(0xFF4F46E5);
@@ -42,6 +42,9 @@ Future<void> main() async {
     return;
   }
   await Supabase.initialize(url: url, anonKey: anon);
+  // لحد ما نضيف تسجيل الدخول برقم الهاتف: كل جهاز ياخذ حساب تلقائي (anonymous)
+  // حتى تنحفظ الإعلانات والرصيد والبروفايل بقاعدة البيانات.
+  await Repo.ensureSession();
   runApp(const SouqnaApp());
 }
 
@@ -788,6 +791,33 @@ class Demo {
 // ───────────────────────── طبقة البيانات ─────────────────────────
 
 class Repo {
+  static Future<void> ensureSession() async {
+    if (kSkipLogin || supabase.auth.currentUser != null) return;
+    try {
+      await supabase.auth.signInAnonymously();
+    } catch (_) {}
+  }
+
+  /// اسم وصورة البائع (عرض عام بدون رقم الهاتف).
+  static Future<Json> seller(String id) async {
+    if (kSkipLogin) return {};
+    try {
+      final row = await supabase
+          .from('public_profiles')
+          .select('display_name,avatar_path')
+          .eq('id', id)
+          .maybeSingle();
+      final out = <String, dynamic>{...?row};
+      final path = out['avatar_path'];
+      if (path is String && path.isNotEmpty) {
+        out['avatar_url'] = supabase.storage.from('avatars').getPublicUrl(path);
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
   static bool get loggedIn => kSkipLogin || supabase.auth.currentUser != null;
   static String get myId =>
       kSkipLogin ? 'me' : (supabase.auth.currentUser?.id ?? '');
@@ -842,7 +872,7 @@ class Repo {
   }
 
   static const _cols =
-      'id,seller_id,status,title,description,price,currency,negotiable,condition,created_at,category_id,governorate_id,governorates(name_ar),ad_promotions(ends_at)';
+      'id,seller_id,status,title,description,price,currency,negotiable,condition,created_at,category_id,governorate_id,governorates(name_ar),ad_promotions(ends_at),ad_images(storage_path,display_order)';
 
   static Future<List<Json>> ads({
     int? categoryId,
@@ -877,6 +907,18 @@ class Repo {
       list = List<Json>.from(rows);
     }
     for (final r in list) {
+      final ims = r['ad_images'];
+      if (ims is List && ims.isNotEmpty) {
+        final sorted = List<Json>.from(ims)
+          ..sort((a, b) => ((a['display_order'] ?? 0) as num)
+              .compareTo((b['display_order'] ?? 0) as num));
+        r['images'] = [
+          for (final x in sorted)
+            supabase.storage
+                .from('ad-images')
+                .getPublicUrl('${x['storage_path']}'),
+        ];
+      }
       final pr = r['ad_promotions'];
       if (pr is List && pr.isNotEmpty) {
         String? best;
@@ -1054,7 +1096,7 @@ class Repo {
           'currency': d['currency'],
           'negotiable': d['negotiable'],
           'condition': d['condition'],
-          'status': 'pending',
+          'status': 'active',
         })
         .select('id')
         .single();
@@ -1076,7 +1118,7 @@ class Repo {
     }
   }
 
-  /// تعديل إعلان. بالنسخة الحقيقية يرجع الإعلان للمراجعة.
+  /// تعديل إعلان. يبقى منشوراً مباشرة بدون مراجعة.
   static Future<void> updateAd(Json ad, Json d, {List<Uint8List>? bytes}) async {
     if (kSkipLogin) {
       ad['title'] = d['title'];
@@ -1099,7 +1141,6 @@ class Repo {
       'currency': d['currency'],
       'negotiable': d['negotiable'],
       'condition': d['condition'],
-      'status': 'pending',
     }).eq('id', ad['id']).eq('seller_id', myId);
     ad['title'] = d['title'];
     ad['description'] = d['description'];
@@ -1109,7 +1150,6 @@ class Repo {
     ad['condition'] = d['condition'];
     ad['category_id'] = d['category_id'];
     ad['governorate_id'] = d['governorate_id'];
-    ad['status'] = 'pending';
   }
 
   /// مسح إعلان. بالنسخة الحقيقية يتخفّى (hidden) لأن قاعدة البيانات ما تسمح بالحذف النهائي.
@@ -1200,7 +1240,10 @@ class Repo {
           );
       upd['avatar_path'] = path;
     }
-    if (name != null) upd['display_name'] = name;
+    if (name != null) {
+      upd['display_name'] = name;
+      upd['name_changed_at'] = DateTime.now().toUtc().toIso8601String();
+    }
     if (upd.isNotEmpty) {
       await supabase.from('profiles').update(upd).eq('id', uid);
     }
@@ -1279,6 +1322,7 @@ class Repo {
     }
     await supabase.rpc('delete_my_account');
     await supabase.auth.signOut();
+    await ensureSession();
     favs.clear();
   }
 
@@ -1827,8 +1871,8 @@ class _AdCardState extends State<AdCard> {
                           ),
                         ),
                         child: hasImg
-                            ? Image.memory(
-                                images[0] as Uint8List,
+                            ? adImage(
+                                images[0],
                                 fit: BoxFit.cover,
                                 width: double.infinity,
                               )
@@ -2494,10 +2538,25 @@ class _CategoryAdsScreenState extends State<CategoryAdsScreen> {
 
 // ───────────────────────── تفاصيل الإعلان ─────────────────────────
 
+/// صورة إعلان: إما بايتات محلية أو رابط من التخزين.
+Widget adImage(dynamic src, {BoxFit fit = BoxFit.cover, double? width}) {
+  if (src is Uint8List) return Image.memory(src, fit: fit, width: width);
+  return Image.network(
+    '$src',
+    fit: fit,
+    width: width,
+    loadingBuilder: (c, child, prog) => prog == null
+        ? child
+        : const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+    errorBuilder: (_, __, ___) =>
+        const Center(child: Icon(Icons.broken_image_outlined)),
+  );
+}
+
 /// معرض صور الإعلان: الصورة تنعرض كاملة بدون قص، والضغط عليها يفتحها بملء الشاشة.
 class AdImageGallery extends StatefulWidget {
   const AdImageGallery({super.key, required this.images});
-  final List<Uint8List> images;
+  final List<dynamic> images;
 
   @override
   State<AdImageGallery> createState() => _AdImageGalleryState();
@@ -2526,7 +2585,7 @@ class _AdImageGalleryState extends State<AdImageGallery> {
             onPageChanged: (i) => setState(() => page = i),
             itemBuilder: (_, i) => GestureDetector(
               onTap: () => openFull(i),
-              child: Image.memory(widget.images[i], fit: BoxFit.contain),
+              child: adImage(widget.images[i], fit: BoxFit.contain),
             ),
           ),
           if (widget.images.length > 1)
@@ -2571,7 +2630,7 @@ class _AdImageGalleryState extends State<AdImageGallery> {
 /// عرض الصورة بملء الشاشة مع تكبير بالأصبعين.
 class FullImageViewer extends StatefulWidget {
   const FullImageViewer({super.key, required this.images, this.index = 0});
-  final List<Uint8List> images;
+  final List<dynamic> images;
   final int index;
 
   @override
@@ -2602,7 +2661,7 @@ class _FullImageViewerState extends State<FullImageViewer> {
             minScale: 1,
             maxScale: 5,
             child: Center(
-              child: Image.memory(widget.images[i], fit: BoxFit.contain),
+              child: adImage(widget.images[i], fit: BoxFit.contain),
             ),
           ),
         ),
@@ -2619,6 +2678,17 @@ class AdDetailsScreen extends StatefulWidget {
 
 class _AdDetailsScreenState extends State<AdDetailsScreen> {
   bool busy = false;
+  Json sellerInfo = {};
+
+  @override
+  void initState() {
+    super.initState();
+    if ('${ad['seller_id']}' != Repo.myId) {
+      Repo.seller('${ad['seller_id']}').then((v) {
+        if (mounted) setState(() => sellerInfo = v);
+      });
+    }
+  }
 
   Json get ad => widget.ad;
   String get id => '${ad['id']}';
@@ -2750,7 +2820,7 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
             height: hasImg ? 320 : 240,
             child: hasImg
                 ? AdImageGallery(
-                    images: [for (final b in images) b as Uint8List],
+                    images: List<dynamic>.from(images),
                   )
                 : Container(
                     decoration: BoxDecoration(
@@ -2815,16 +2885,21 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
                 const Divider(height: 32),
                 Row(
                   children: [
-                    const CircleAvatar(
+                    CircleAvatar(
                       backgroundColor: primarySoft,
-                      child: Icon(Icons.person_outline, color: primary),
+                      backgroundImage: avatarProviderOf(sellerInfo),
+                      child: avatarProviderOf(sellerInfo) == null
+                          ? const Icon(Icons.person_outline, color: primary)
+                          : null,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         '${ad['seller_id']}' == Repo.myId
                             ? 'أنت صاحب هذا الإعلان'
-                            : 'البائع',
+                            : ('${sellerInfo['display_name'] ?? ''}'.trim().isEmpty
+                                ? 'البائع'
+                                : '${sellerInfo['display_name']}'),
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -3320,18 +3395,14 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
           bytes: canEditImages ? bytes : null,
         );
         if (!mounted) return;
-        final msg = kSkipLogin
-            ? 'تم حفظ التعديلات'
-            : 'تم حفظ التعديلات وسيظهر الإعلان بعد المراجعة';
+        const msg = 'تم حفظ التعديلات';
         Navigator.pop(context, true);
         snack(context, msg);
         return;
       }
       await Repo.createAd(data, files, bytes);
       if (!mounted) return;
-      final msg = kSkipLogin
-          ? 'تم نشر الإعلان'
-          : 'تم إرسال الإعلان للمراجعة وسيظهر بعد الموافقة';
+      const msg = 'تم نشر الإعلان';
       Navigator.pop(context);
       snack(context, msg);
     } catch (e) {
@@ -3925,6 +3996,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         LocalProfile.clearIdentity();
       } else {
         await supabase.auth.signOut();
+        await Repo.ensureSession();
       }
       Repo.favs.clear();
       if (mounted) {
@@ -5105,7 +5177,7 @@ class _MyAdsScreenState extends State<MyAdsScreen> {
                     width: 68,
                     height: 68,
                     child: hasImg
-                        ? Image.memory(images[0] as Uint8List, fit: BoxFit.cover)
+                        ? adImage(images[0], fit: BoxFit.cover)
                         : Center(
                             child: Icon3D(
                               icon: iconOfCategoryId(ad['category_id']),
