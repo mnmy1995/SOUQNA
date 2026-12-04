@@ -6006,7 +6006,10 @@ class _SupportScreenState extends State<SupportScreen> {
     try {
       final m = await Repo.supportMessages();
       if (mounted) setState(() => msgs = m);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('support load error: $e');
+      if (mounted && msgs.isEmpty) snack(context, 'تعذر تحميل الرسائل: $e');
+    }
   }
 
   Future<void> send() async {
