@@ -2012,23 +2012,27 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: RefreshIndicator(
+    body: Column(
+      children: [
+        // الهيدر ثابت فوق وما يتحرك مع السحب
+        ProfileHeader(
+          future: profileF,
+          onNotifications: () => snack(context, 'لا توجد إشعارات جديدة'),
+          onFavorites: () {
+            final f = widget.onFavorites;
+            if (f != null) {
+              f();
+            } else {
+              openFavorites(context);
+            }
+          },
+        ),
+        Expanded(
+          child: RefreshIndicator(
       onRefresh: reload,
       child: ListView(
         padding: const EdgeInsets.only(bottom: 130),
         children: [
-          ProfileHeader(
-            future: profileF,
-            onNotifications: () => snack(context, 'لا توجد إشعارات جديدة'),
-            onFavorites: () {
-              final f = widget.onFavorites;
-              if (f != null) {
-                f();
-              } else {
-                openFavorites(context);
-              }
-            },
-          ),
           Container(
             margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
             padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
@@ -2212,6 +2216,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -3112,12 +3119,14 @@ class ProfileHeader extends StatelessWidget {
     BuildContext context,
     IconData icon,
     String tip,
-    VoidCallback onTap,
-  ) =>
+    VoidCallback onTap, {
+    required Color bg,
+    required Color fg,
+  }) =>
       Padding(
         padding: const EdgeInsetsDirectional.only(start: 10),
         child: Material(
-          color: const Color(0xFFF1F1F5),
+          color: bg,
           borderRadius: BorderRadius.circular(18),
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
@@ -3127,7 +3136,7 @@ class ProfileHeader extends StatelessWidget {
               child: SizedBox(
                 width: 52,
                 height: 52,
-                child: Icon(icon, size: 24, color: Colors.black87),
+                child: Icon(icon, size: 24, color: fg),
               ),
             ),
           ),
@@ -3203,9 +3212,11 @@ class ProfileHeader extends StatelessWidget {
               ),
             ),
             squareBtn(context, Icons.notifications_none_rounded, 'الإشعارات',
-                onNotifications),
+                onNotifications,
+                bg: const Color(0xFFE6E2FF), fg: primary),
             squareBtn(
-                context, Icons.favorite_border_rounded, 'المفضلة', onFavorites),
+                context, Icons.favorite_border_rounded, 'المفضلة', onFavorites,
+                bg: const Color(0xFFFFE1EE), fg: const Color(0xFFE11D74)),
           ],
         ),
       );
