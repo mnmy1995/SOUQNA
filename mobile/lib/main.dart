@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:flutter/material.dart' as mat show Text;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart' show NumberFormat;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// true  = تخطي تسجيل الدخول: التطبيق يشتغل كامل بوضع تجريبي (بدون Supabase).
@@ -23,6 +26,7 @@ typedef Json = Map<String, dynamic>;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Store.init();
   if (kSkipLogin) {
     runApp(const SouqnaApp());
     return;
@@ -63,43 +67,340 @@ class SouqnaApp extends StatelessWidget {
   const SouqnaApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'سوقنا',
-    debugShowCheckedModeBanner: false,
-    locale: const Locale('ar'),
-    supportedLocales: const [Locale('ar'), Locale('en')],
-    localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    theme: ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: primary),
-      scaffoldBackgroundColor: Colors.transparent,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.transparent,
-        foregroundColor: Colors.black,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-      ),
-      navigationBarTheme: const NavigationBarThemeData(
-        backgroundColor: Colors.white,
-        indicatorColor: primarySoft,
-      ),
-    ),
-    builder: (context, child) => Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [
-            Color(0xFFECE7FF),
-            Color(0xFFFFEFF6),
-            Color(0xFFE6F4FF),
-          ],
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(
+    valueListenable: appLang,
+    builder: (context, lang, _) => MaterialApp(
+      title: 'سوقنا',
+      debugShowCheckedModeBanner: false,
+      locale: Locale(lang),
+      supportedLocales: const [Locale('ar'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: primary),
+        scaffoldBackgroundColor: Colors.transparent,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Colors.transparent,
+          foregroundColor: Colors.black,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+        ),
+        navigationBarTheme: const NavigationBarThemeData(
+          backgroundColor: Colors.white,
+          indicatorColor: primarySoft,
         ),
       ),
-      child: child ?? const SizedBox.shrink(),
+      builder: (context, child) => _LangScope(
+        lang: lang,
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topRight,
+              end: Alignment.bottomLeft,
+              colors: [
+                Color(0xFFECE7FF),
+                Color(0xFFFFEFF6),
+                Color(0xFFE6F4FF),
+              ],
+            ),
+          ),
+          child: child ?? const SizedBox.shrink(),
+        ),
+      ),
+      home: const MainShell(),
     ),
-    home: const MainShell(),
   );
+}
+
+// ───────────────────────── اللغة (عربي / English) ─────────────────────────
+
+final ValueNotifier<String> appLang = ValueNotifier<String>('ar');
+
+class _LangScope extends InheritedWidget {
+  const _LangScope({required this.lang, required super.child});
+  final String lang;
+
+  static String of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_LangScope>()?.lang ??
+      appLang.value;
+
+  @override
+  bool updateShouldNotify(_LangScope old) => old.lang != lang;
+}
+
+/// ترجمة نص (لا تعتمد على context). تُستعمل داخل ويدجت يشترك بالـ scope.
+String tt(BuildContext context, String s) =>
+    _LangScope.of(context) == 'en' ? _translate(s) : s;
+
+String _translate(String s) {
+  final direct = _en[s];
+  if (direct != null) return direct;
+  final unit = RegExp(r'^(منذ )?(\d+) (دقيقة|ساعة|يوم)$').firstMatch(s);
+  if (unit != null) {
+    final w = unit.group(3);
+    final u = w == 'دقيقة' ? 'min' : (w == 'ساعة' ? 'h' : 'd');
+    return '${unit.group(2)} $u${unit.group(1) != null ? ' ago' : ''}';
+  }
+  final cnt = RegExp(r'^(\d+) إعلان$').firstMatch(s);
+  if (cnt != null) return '${cnt.group(1)} ads';
+  final days = RegExp(r'^يمكنك تغيير الاسم بعد (\d+) أيام$').firstMatch(s);
+  if (days != null) return 'You can change your name in ${days.group(1)} days';
+  final i = s.indexOf(': ');
+  if (i > 0) {
+    final head = _en[s.substring(0, i)];
+    if (head != null) return '$head: ${s.substring(i + 2)}';
+  }
+  if (s.contains('د.ع')) return s.replaceAll('د.ع', 'IQD');
+  return s;
+}
+
+/// نص عادي لكنه يترجم نفسه تلقائياً حسب لغة التطبيق (يغطي كل نصوص التطبيق).
+class Text extends StatelessWidget {
+  const Text(
+    this.data, {
+    super.key,
+    this.style,
+    this.textAlign,
+    this.maxLines,
+    this.overflow,
+    this.softWrap,
+    this.textDirection,
+  });
+  final String data;
+  final TextStyle? style;
+  final TextAlign? textAlign;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final bool? softWrap;
+  final TextDirection? textDirection;
+
+  @override
+  Widget build(BuildContext context) {
+    final en = _LangScope.of(context) == 'en';
+    return mat.Text(
+      en ? _translate(data) : data,
+      style: style,
+      textAlign: textAlign,
+      maxLines: maxLines,
+      overflow: overflow,
+      softWrap: softWrap,
+      textDirection: textDirection,
+    );
+  }
+}
+
+const Map<String, String> _en = {
+  'سوقنا': 'Souqna',
+  'الرئيسية': 'Home',
+  'الأقسام': 'Categories',
+  'المحادثات': 'Chats',
+  'حسابي': 'My Account',
+  'المفضلة': 'Favorites',
+  'الإشعارات': 'Notifications',
+  'لا توجد إشعارات جديدة': 'No new notifications',
+  'كل ما تحتاجه.. أقرب إليك': 'Everything you need.. closer to you',
+  'تسوّق، بيع، واكتشف عروض منطقتك': 'Shop, sell, and discover deals in your area',
+  'ابحث عن منتج أو سيارة أو عقار...': 'Search for a product, car or property...',
+  'تسوّق حسب القسم': 'Shop by category',
+  'كل الأقسام': 'All categories',
+  'أحدث الإعلانات': 'Latest ads',
+  'لا توجد إعلانات حالياً': 'No ads right now',
+  'لا توجد إعلانات في هذا القسم حالياً': 'No ads in this category right now',
+  'السيارات': 'Cars',
+  'العقارات': 'Real estate',
+  'الموبايلات والإلكترونيات': 'Mobiles & Electronics',
+  'الأثاث والمنزل': 'Furniture & Home',
+  'الملابس والأزياء': 'Fashion & Clothing',
+  'تعذر تحميل الإعلانات': 'Could not load ads',
+  'تعذر تحميل الأقسام': 'Could not load categories',
+  'تعذر تحميل المحادثات': 'Could not load chats',
+  'تعذر تحميل الرسائل': 'Could not load messages',
+  'تعذر التحديث': 'Could not update',
+  'تعذر فتح المحادثة': 'Could not open the chat',
+  'تعذر إرسال البلاغ': 'Could not send the report',
+  'تعذر الإرسال': 'Could not send',
+  'تعذر اختيار الصور': 'Could not pick images',
+  'تعذر نشر الإعلان': 'Could not publish the ad',
+  'تعذر إرسال الرمز': 'Could not send the code',
+  'رمز غير صحيح أو منتهي': 'Invalid or expired code',
+  'تعذر الحفظ': 'Could not save',
+  'تعذر الترويج': 'Could not promote',
+  'هذا إعلانك أنت': 'This is your own ad',
+  'تم إرسال البلاغ، شكراً لك': 'Report sent, thank you',
+  'محتوى مخالف': 'Inappropriate content',
+  'احتيال أو نصب': 'Fraud or scam',
+  'سعر أو معلومات غير صحيحة': 'Incorrect price or information',
+  'إعلان مكرر': 'Duplicate ad',
+  'سبب الإبلاغ': 'Reason for reporting',
+  'تفاصيل الإعلان': 'Ad details',
+  'مشاركة': 'Share',
+  'المشاركة ستتوفر قريباً': 'Sharing is coming soon',
+  'إبلاغ': 'Report',
+  'قابل للتفاوض': 'Negotiable',
+  'الوصف': 'Description',
+  'أنت صاحب هذا الإعلان': 'You own this ad',
+  'البائع': 'Seller',
+  'يرجى الانتظار...': 'Please wait...',
+  'تواصل مع البائع': 'Contact seller',
+  'ما عندك إعلانات بالمفضلة بعد.\nاضغط على القلب لحفظ الإعلان.': 'No favorite ads yet.\nTap the heart to save an ad.',
+  'ما عندك محادثات بعد.\nتواصل مع بائع من صفحة الإعلان.': 'No chats yet.\nContact a seller from an ad page.',
+  'ابدأ المحادثة بإرسال رسالة': 'Start the chat by sending a message',
+  'اكتب رسالتك...': 'Type your message...',
+  'إرسال': 'Send',
+  'ابدأ المحادثة': 'Start chatting',
+  'افتح المحادثة': 'Open chat',
+  'محادثة': 'Chat',
+  'أضف إعلاناً': 'Add an ad',
+  'العنوان لازم يكون بين 5 و120 حرف': 'Title must be 5 to 120 characters',
+  'الوصف لازم يكون 10 أحرف على الأقل': 'Description must be at least 10 characters',
+  'اختر القسم': 'Choose a category',
+  'السعر غير صحيح': 'Invalid price',
+  'تم نشر الإعلان': 'Ad published',
+  'تم إرسال الإعلان للمراجعة وسيظهر بعد الموافقة': 'Ad sent for review and will appear after approval',
+  'أضف صور': 'Add photos',
+  'عنوان الإعلان': 'Ad title',
+  'القسم': 'Category',
+  'السعر (اختياري)': 'Price (optional)',
+  'العملة': 'Currency',
+  'دينار': 'Dinar',
+  'دولار': 'Dollar',
+  'السعر قابل للتفاوض': 'Price is negotiable',
+  'جديد': 'New',
+  'مستعمل': 'Used',
+  'غير محدد': 'Not specified',
+  'المحافظة': 'Governorate',
+  'وصف الإعلان': 'Ad description',
+  'نشر الإعلان': 'Publish ad',
+  'تسجيل الدخول': 'Log in',
+  'هذه الميزة تحتاج إلى تسجيل الدخول': 'This feature requires login',
+  'يمكنك تصفح سوقنا بحرية، وسجّل الدخول لاستخدام هذه الميزة.': 'You can browse Souqna freely, and log in to use this feature.',
+  'بيع واشتري بالقرب منك': 'Buy and sell near you',
+  'رقم الهاتف مع مفتاح الدولة': 'Phone number with country code',
+  'رمز التحقق OTP': 'Verification code (OTP)',
+  'تحقق ودخول': 'Verify & log in',
+  'إرسال رمز التحقق': 'Send verification code',
+  'تم إرسال رمز التحقق إذا كان الرقم صالحاً': 'Verification code sent if the number is valid',
+  'السعر عند الاتصال': 'Call for price',
+  'الآن': 'Now',
+  'العراق': 'Iraq',
+  'بغداد': 'Baghdad',
+  'البصرة': 'Basra',
+  'نينوى': 'Nineveh',
+  'أربيل': 'Erbil',
+  'النجف': 'Najaf',
+  'كربلاء': 'Karbala',
+  'السليمانية': 'Sulaymaniyah',
+  'ذي قار': 'Dhi Qar',
+  'الأنبار': 'Anbar',
+  'ديالى': 'Diyala',
+  'كركوك': 'Kirkuk',
+  'بابل': 'Babylon',
+  'ميسان': 'Maysan',
+  'المثنى': 'Muthanna',
+  'القادسية': 'Qadisiyyah',
+  'واسط': 'Wasit',
+  'صلاح الدين': 'Saladin',
+  'دهوك': 'Duhok',
+  'مستخدم سوقنا': 'Souqna user',
+  'اضغط على الصورة لتغييرها': 'Tap the photo to change it',
+  'إعلاناتي': 'My ads',
+  'تعديل الملف الشخصي': 'Edit profile',
+  'اللغة': 'Language',
+  'المساعدة والدعم': 'Help & support',
+  'سياسة الخصوصية': 'Privacy policy',
+  'شروط الاستخدام': 'Terms of use',
+  'عن سوقنا': 'About Souqna',
+  'قريباً': 'Coming soon',
+  'تسجيل الخروج': 'Log out',
+  'الاسم لازم يكون بين 2 و30 حرف': 'Name must be 2 to 30 characters',
+  'ما كو شي تغيّره': 'Nothing to change',
+  'تم حفظ التغييرات': 'Changes saved',
+  'لا يمكن تغيير الاسم إلا مرة كل 7 أيام': 'You can only change your name once every 7 days',
+  'يمكنك تغيير الاسم مرة كل 7 أيام': 'You can change your name once every 7 days',
+  'يمكنك تغيير الاسم بعد يوم واحد': 'You can change your name in 1 day',
+  'يمكنك تغيير الاسم بعد يومين': 'You can change your name in 2 days',
+  'تغيير الصورة': 'Change photo',
+  'الاسم': 'Name',
+  'حفظ': 'Save',
+  'رصيد النقاط': 'Points balance',
+  'استخدم النقاط لترويج إعلاناتك وزيادة ظهورها': 'Use points to promote your ads and get more views',
+  'نقطة': 'points',
+  'ما نشرت أي إعلان بعد': 'You haven\'t posted any ads yet',
+  'ترويج الإعلان': 'Promote ad',
+  'تمديد الترويج': 'Extend promotion',
+  'مروَّج حتى': 'Promoted until',
+  'مميز': 'Featured',
+  'منشور': 'Published',
+  'قيد المراجعة': 'Under review',
+  'مرفوض': 'Rejected',
+  'مباع': 'Sold',
+  'مخفي': 'Hidden',
+  'مسودة': 'Draft',
+  'الترويج متاح بعد موافقة الإدارة على الإعلان': 'Promotion is available after the ad is approved',
+  'اختر باقة الترويج': 'Choose a promotion package',
+  'رصيدك الحالي': 'Your balance',
+  'يوم واحد': 'One day',
+  '3 أيام': '3 days',
+  '7 أيام': '7 days',
+  'ترويج الآن': 'Promote now',
+  'الإعلان المروَّج يظهر أولاً في القوائم مع شارة مميز': 'Promoted ads appear first in the lists with a Featured badge',
+  'رصيدك من النقاط غير كافٍ': 'Not enough points',
+  'تم ترويج الإعلان بنجاح': 'Ad promoted successfully',
+  'الدعم': 'Support',
+  'اكتب استفسارك أو مشكلتك وفريق الدعم يرد عليك هنا': 'Write your question or problem and the support team will reply here',
+  'اكتب رسالتك للدعم...': 'Write your message to support...',
+  'وضع التجربة: الرسائل محلية ولا تصل للإدارة بعد': 'Demo mode: messages are local and do not reach the admin yet',
+};
+
+// ───────────────────────── تخزين محلي (لغة + ملف شخصي تجريبي) ─────────────────────────
+
+class Store {
+  static SharedPreferences? _p;
+
+  static Future<void> init() async {
+    try {
+      _p = await SharedPreferences.getInstance();
+    } catch (_) {}
+    final lang = _p?.getString('lang');
+    if (lang != null && (lang == 'en' || lang == 'ar')) appLang.value = lang;
+    LocalProfile.load(_p);
+  }
+
+  static void setLang(String code) {
+    appLang.value = code;
+    _p?.setString('lang', code);
+  }
+}
+
+/// بيانات الملف الشخصي في الوضع التجريبي (بدون Supabase).
+class LocalProfile {
+  static String name = '';
+  static DateTime? nameChangedAt;
+  static Uint8List? avatar;
+  static int points = 100;
+
+  static void load(SharedPreferences? p) {
+    if (p == null) return;
+    name = p.getString('lp_name') ?? '';
+    final at = p.getString('lp_name_at');
+    nameChangedAt = at == null ? null : DateTime.tryParse(at);
+    final av = p.getString('lp_avatar');
+    if (av != null && av.isNotEmpty) {
+      try {
+        avatar = base64Decode(av);
+      } catch (_) {}
+    }
+  }
+
+  static void save() {
+    final p = Store._p;
+    if (p == null) return;
+    p.setString('lp_name', name);
+    final at = nameChangedAt;
+    if (at != null) p.setString('lp_name_at', at.toIso8601String());
+    final av = avatar;
+    if (av != null) p.setString('lp_avatar', base64Encode(av));
+  }
 }
 
 // ───────────────────────── أدوات مساعدة ─────────────────────────
@@ -466,7 +767,7 @@ class Repo {
   }
 
   static const _cols =
-      'id,seller_id,title,description,price,currency,negotiable,condition,created_at,category_id,governorates(name_ar)';
+      'id,seller_id,status,title,description,price,currency,negotiable,condition,created_at,category_id,governorates(name_ar),ad_promotions(ends_at)';
 
   static Future<List<Json>> ads({
     int? categoryId,
@@ -500,6 +801,20 @@ class Repo {
       final rows = await f.order('created_at', ascending: false).limit(80);
       list = List<Json>.from(rows);
     }
+    for (final r in list) {
+      final pr = r['ad_promotions'];
+      if (pr is List && pr.isNotEmpty) {
+        String? best;
+        for (final x in pr) {
+          final e = '${x['ends_at']}';
+          if (best == null || e.compareTo(best) > 0) best = e;
+        }
+        r['promoted_until'] = best;
+      }
+    }
+    final promotedFirst = list.where(isPromoted).toList();
+    final others = list.where((a) => !isPromoted(a)).toList();
+    list = [...promotedFirst, ...others];
     final t = term.trim().toLowerCase();
     if (t.isNotEmpty) {
       list = list
@@ -693,18 +1008,153 @@ class Repo {
         .insert({'reporter_id': myId, 'ad_id': adId, 'reason': reason});
   }
 
+  // ── الملف الشخصي ──
+
+  static const nameCooldown = Duration(days: 7);
+
   static Future<Json> profile() async {
     if (kSkipLogin) {
-      return {'display_name': 'مستخدم تجريبي', 'phone': 'وضع التجربة'};
+      return {
+        'display_name': LocalProfile.name,
+        'phone': '',
+        'avatar_bytes': LocalProfile.avatar,
+        'name_changed_at': LocalProfile.nameChangedAt?.toIso8601String(),
+        'points': LocalProfile.points,
+      };
     }
     final u = supabase.auth.currentUser;
-    if (u == null) return {'display_name': 'زائر', 'phone': ''};
+    if (u == null) return {'display_name': '', 'phone': ''};
     final row = await supabase
         .from('profiles')
-        .select('display_name,phone')
+        .select('display_name,phone,avatar_path,name_changed_at')
         .eq('id', u.id)
         .maybeSingle();
-    return row ?? {'display_name': 'مستخدم', 'phone': u.phone ?? ''};
+    final out = <String, dynamic>{...?row};
+    final path = out['avatar_path'];
+    if (path is String && path.isNotEmpty) {
+      out['avatar_url'] =
+          supabase.storage.from('avatars').getPublicUrl(path);
+    }
+    out['phone'] = out['phone'] ?? u.phone ?? '';
+    return out;
+  }
+
+  /// الوقت المتبقي قبل السماح بتغيير الاسم (null = مسموح الآن).
+  static Duration? nameCooldownLeft(Json p) {
+    final at = DateTime.tryParse('${p['name_changed_at']}')?.toLocal();
+    if (at == null) return null;
+    final left = at.add(nameCooldown).difference(DateTime.now());
+    return left.isNegative ? null : left;
+  }
+
+  static Future<void> saveProfile({
+    String? name,
+    Uint8List? avatar,
+    String ext = 'jpg',
+  }) async {
+    if (kSkipLogin) {
+      if (name != null) {
+        LocalProfile.name = name;
+        LocalProfile.nameChangedAt = DateTime.now();
+      }
+      if (avatar != null) LocalProfile.avatar = avatar;
+      LocalProfile.save();
+      return;
+    }
+    final uid = myId;
+    final upd = <String, dynamic>{};
+    if (avatar != null) {
+      final path = '$uid/${DateTime.now().millisecondsSinceEpoch}.$ext';
+      await supabase.storage.from('avatars').uploadBinary(
+            path,
+            avatar,
+            fileOptions: FileOptions(
+              contentType: ext == 'png' ? 'image/png' : 'image/jpeg',
+            ),
+          );
+      upd['avatar_path'] = path;
+    }
+    if (name != null) upd['display_name'] = name;
+    if (upd.isNotEmpty) {
+      await supabase.from('profiles').update(upd).eq('id', uid);
+    }
+  }
+
+  // ── النقاط والترويج ──
+
+  static const promoPackages = <Map<String, int>>[
+    {'days': 1, 'points': 20},
+    {'days': 3, 'points': 50},
+    {'days': 7, 'points': 100},
+  ];
+
+  static bool isPromoted(Json ad) {
+    final d = DateTime.tryParse('${ad['promoted_until']}');
+    return d != null && d.isAfter(DateTime.now());
+  }
+
+  static Future<int> points() async {
+    if (kSkipLogin) return LocalProfile.points;
+    try {
+      final r = await supabase
+          .from('user_points')
+          .select('balance')
+          .eq('user_id', myId)
+          .maybeSingle();
+      return r == null ? 0 : (r['balance'] as num).toInt();
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  static Future<int> promoteAd(Json ad, int days, int cost) async {
+    if (kSkipLogin) {
+      if (LocalProfile.points < cost) {
+        throw Exception('NOT_ENOUGH_POINTS');
+      }
+      LocalProfile.points -= cost;
+      final cur = DateTime.tryParse('${ad['promoted_until']}');
+      final start =
+          (cur != null && cur.isAfter(DateTime.now())) ? cur : DateTime.now();
+      ad['promoted_until'] = start.add(Duration(days: days)).toIso8601String();
+      return LocalProfile.points;
+    }
+    final r = await supabase.rpc(
+      'promote_ad',
+      params: {'p_ad_id': ad['id'], 'p_days': days},
+    );
+    return (r as num).toInt();
+  }
+
+  // ── الدعم ──
+
+  static final List<Json> _supportDemo = [];
+
+  static Future<List<Json>> supportMessages() async {
+    if (kSkipLogin) return List<Json>.from(_supportDemo);
+    final rows = await supabase
+        .from('support_messages')
+        .select('id,sender_id,from_admin,body,sent_at')
+        .eq('user_id', myId)
+        .order('sent_at');
+    return List<Json>.from(rows);
+  }
+
+  static Future<void> sendSupport(String body) async {
+    if (kSkipLogin) {
+      _supportDemo.add({
+        'from_admin': false,
+        'body': body,
+        'sent_at': DateTime.now().toIso8601String(),
+      });
+      return;
+    }
+    await supabase.from('support_messages').insert({
+      'user_id': myId,
+      'sender_id': myId,
+      'from_admin': false,
+      'body': body,
+    });
   }
 }
 
@@ -819,8 +1269,8 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
               TextField(
                 controller: phone,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'رقم الهاتف مع مفتاح الدولة',
+                decoration: InputDecoration(
+                  labelText: tt(context, 'رقم الهاتف مع مفتاح الدولة'),
                   prefixIcon: Icon(Icons.phone_outlined),
                   border: OutlineInputBorder(),
                 ),
@@ -830,8 +1280,8 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                 TextField(
                   controller: otp,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'رمز التحقق OTP',
+                  decoration: InputDecoration(
+                    labelText: tt(context, 'رمز التحقق OTP'),
                     prefixIcon: Icon(Icons.sms_outlined),
                     border: OutlineInputBorder(),
                   ),
@@ -1215,6 +1665,44 @@ class _AdCardState extends State<AdCard> {
                               ),
                       ),
                     ),
+                    if (Repo.isPromoted(ad))
+                      PositionedDirectional(
+                        top: 8,
+                        start: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFFB066), Color(0xFFFF6A00)],
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x55FF6A00),
+                                blurRadius: 8,
+                                offset: Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.star_rounded,
+                                  color: Colors.white, size: 13),
+                              SizedBox(width: 3),
+                              Text(
+                                'مميز',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     PositionedDirectional(
                       top: 8,
                       end: 8,
@@ -1508,7 +1996,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'المفضلة',
+                      tooltip: tt(context, 'المفضلة'),
                       icon: const Icon(Icons.favorite_border,
                           color: Colors.white),
                       onPressed: () {
@@ -1521,7 +2009,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
                     IconButton(
-                      tooltip: 'الإشعارات',
+                      tooltip: tt(context, 'الإشعارات'),
                       icon: const Icon(Icons.notifications_none,
                           color: Colors.white),
                       onPressed: () => snack(context, 'لا توجد إشعارات جديدة'),
@@ -1548,7 +2036,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   textInputAction: TextInputAction.search,
                   onSubmitted: (_) => reload(),
                   decoration: InputDecoration(
-                    hintText: 'ابحث عن منتج أو سيارة أو عقار...',
+                    hintText: tt(context, 'ابحث عن منتج أو سيارة أو عقار...'),
                     prefixIcon: const Icon(Icons.search, color: primary),
                     suffixIcon: IconButton(
                       icon: const Icon(Icons.arrow_forward, color: primary),
@@ -1896,12 +2384,12 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
         title: const Text('تفاصيل الإعلان'),
         actions: [
           IconButton(
-            tooltip: 'مشاركة',
+            tooltip: tt(context, 'مشاركة'),
             icon: const Icon(Icons.share_outlined),
             onPressed: () => snack(context, 'المشاركة ستتوفر قريباً'),
           ),
           IconButton(
-            tooltip: 'المفضلة',
+            tooltip: tt(context, 'المفضلة'),
             icon: Icon(
               fav ? Icons.favorite : Icons.favorite_border,
               color: fav ? Colors.red : null,
@@ -1909,7 +2397,7 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
             onPressed: toggleFav,
           ),
           IconButton(
-            tooltip: 'إبلاغ',
+            tooltip: tt(context, 'إبلاغ'),
             icon: const Icon(Icons.flag_outlined),
             onPressed: reportAd,
           ),
@@ -2253,7 +2741,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => send(),
                       decoration: InputDecoration(
-                        hintText: 'اكتب رسالتك...',
+                        hintText: tt(context, 'اكتب رسالتك...'),
                         filled: true,
                         fillColor: const Color(0xFFF1F4F3),
                         contentPadding: const EdgeInsets.symmetric(
@@ -2266,7 +2754,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'إرسال',
+                    tooltip: tt(context, 'إرسال'),
                     icon: const Icon(Icons.send, color: primary),
                     onPressed: send,
                   ),
@@ -2395,7 +2883,7 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
   }
 
   InputDecoration deco(String label, IconData icon) => InputDecoration(
-    labelText: label,
+    labelText: tt(context, label),
     prefixIcon: Icon(icon, color: primary),
     filled: true,
     fillColor: Colors.white,
@@ -2578,6 +3066,120 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
 
 // ───────────────────────── حسابي ─────────────────────────
 
+// ───────────────────────── الحساب ─────────────────────────
+
+class PickedAvatar {
+  PickedAvatar(this.bytes, this.ext);
+  final Uint8List bytes;
+  final String ext;
+}
+
+Future<PickedAvatar?> pickAvatar(BuildContext context) async {
+  try {
+    final x = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 600,
+      maxHeight: 600,
+      imageQuality: 80,
+    );
+    if (x == null) return null;
+    final bytes = await x.readAsBytes();
+    final ext = x.name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+    return PickedAvatar(bytes, ext);
+  } catch (e) {
+    if (context.mounted) snack(context, 'تعذر اختيار الصور: $e');
+    return null;
+  }
+}
+
+ImageProvider? avatarProviderOf(Json p) {
+  final b = p['avatar_bytes'];
+  if (b is Uint8List) return MemoryImage(b);
+  final u = p['avatar_url'];
+  if (u is String && u.isNotEmpty) return NetworkImage(u);
+  return null;
+}
+
+/// صورة المستخدم الدائرية (مع زر كاميرا اختياري).
+class AvatarCircle extends StatelessWidget {
+  const AvatarCircle({
+    super.key,
+    required this.profile,
+    this.size = 108,
+    this.onTap,
+  });
+  final Json profile;
+  final double size;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final img = avatarProviderOf(profile);
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFFA394FF), primary],
+                ),
+                border: Border.all(color: Colors.white, width: 4),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x404F46E5),
+                    blurRadius: 22,
+                    offset: Offset(0, 9),
+                  ),
+                ],
+                image: img == null
+                    ? null
+                    : DecorationImage(image: img, fit: BoxFit.cover),
+              ),
+              child: img == null
+                  ? Icon(Icons.person_rounded,
+                      color: Colors.white, size: size * 0.52)
+                  : null,
+            ),
+            if (onTap != null)
+              PositionedDirectional(
+                bottom: 0,
+                end: 0,
+                child: Container(
+                  width: size * 0.32,
+                  height: size * 0.32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: accent,
+                    border: Border.all(color: Colors.white, width: 3),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x55FF6A00),
+                        blurRadius: 10,
+                        offset: Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Icon(Icons.photo_camera_rounded,
+                      color: Colors.white, size: size * 0.16),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -2594,186 +3196,1028 @@ class _ProfileScreenState extends State<ProfileScreen> {
     future = Repo.profile();
   }
 
+  void reload() => setState(() => future = Repo.profile());
+
   Widget tile(IconData icon, String text, VoidCallback onTap,
-      {Color? color}) =>
+      {Color? color, String? subtitle}) =>
       ListTile(
         leading: Icon(icon, color: color ?? primary),
         title: Text(text, style: TextStyle(color: color)),
-        trailing: const Icon(Icons.chevron_left, color: Colors.black38),
+        subtitle: subtitle == null ? null : Text(subtitle),
+        trailing: Icon(
+          Directionality.of(context) == TextDirection.rtl
+              ? Icons.chevron_left
+              : Icons.chevron_right,
+          color: Colors.black38,
+        ),
         onTap: onTap,
       );
 
-  Future<void> authAction() async {
-    if (kSkipLogin) {
-      snack(context, 'تسجيل الدخول مؤجّل حالياً. غيّر kSkipLogin إلى false لتفعيله.');
+  Future<void> changeAvatar() async {
+    if (!await ensureLogin(context)) return;
+    if (!mounted) return;
+    final pk = await pickAvatar(context);
+    if (pk == null) return;
+    try {
+      await Repo.saveProfile(avatar: pk.bytes, ext: pk.ext);
+      if (mounted) reload();
+    } catch (e) {
+      if (mounted) snack(context, 'تعذر الحفظ: $e');
+    }
+  }
+
+  Future<void> openEdit() async {
+    if (!await ensureLogin(context)) return;
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const EditProfileScreen()),
+    );
+    if (mounted) reload();
+  }
+
+  Future<void> openMyAds() async {
+    if (!await ensureLogin(context)) return;
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const MyAdsScreen()),
+    );
+  }
+
+  Future<void> openSupport() async {
+    if (!await ensureLogin(context)) return;
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const SupportScreen()),
+    );
+  }
+
+  Widget langOption(BuildContext sheetCtx, String code, String label) {
+    final sel = appLang.value == code;
+    return ListTile(
+      leading: Icon(
+        sel ? Icons.radio_button_checked : Icons.radio_button_off,
+        color: primary,
+      ),
+      title: Text(label),
+      onTap: () {
+        Store.setLang(code);
+        Navigator.pop(sheetCtx);
+      },
+    );
+  }
+
+  void pickLanguage() {
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 16),
+            const Text(
+              'اللغة',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            langOption(sheetCtx, 'ar', 'العربية'),
+            langOption(sheetCtx, 'en', 'English'),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> logout() async {
+    await supabase.auth.signOut();
+    Repo.favs.clear();
+    if (mounted) reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = _LangScope.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'حسابي',
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 130),
+        children: [
+          FutureBuilder<Json>(
+            future: future,
+            builder: (context, snap) {
+              final p = snap.data ?? <String, dynamic>{};
+              final name = '${p['display_name'] ?? ''}'.trim();
+              final phone = '${p['phone'] ?? ''}'.trim();
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 18, 16, 22),
+                child: Column(
+                  children: [
+                    AvatarCircle(profile: p, onTap: changeAvatar),
+                    const SizedBox(height: 14),
+                    Text(
+                      name.isEmpty ? 'مستخدم سوقنا' : name,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (phone.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        phone,
+                        style: const TextStyle(color: Colors.black54),
+                      ),
+                    ],
+                    const SizedBox(height: 4),
+                    const Text(
+                      'اضغط على الصورة لتغييرها',
+                      style: TextStyle(fontSize: 12, color: Colors.black45),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              children: [
+                tile(Icons.favorite_border, 'المفضلة',
+                    () => openFavorites(context)),
+                const Divider(height: 1),
+                tile(Icons.campaign_outlined, 'إعلاناتي', openMyAds),
+                const Divider(height: 1),
+                tile(Icons.edit_outlined, 'تعديل الملف الشخصي', openEdit),
+                const Divider(height: 1),
+                tile(
+                  Icons.language,
+                  'اللغة',
+                  pickLanguage,
+                  subtitle: lang == 'en' ? 'English' : 'العربية',
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              children: [
+                tile(Icons.help_outline, 'المساعدة والدعم', openSupport),
+                const Divider(height: 1),
+                tile(Icons.privacy_tip_outlined, 'سياسة الخصوصية',
+                    () => snack(context, 'قريباً')),
+                const Divider(height: 1),
+                tile(Icons.description_outlined, 'شروط الاستخدام',
+                    () => snack(context, 'قريباً')),
+                const Divider(height: 1),
+                tile(
+                  Icons.info_outline,
+                  'عن سوقنا',
+                  () => showAboutDialog(
+                    context: context,
+                    applicationName: tt(context, 'سوقنا'),
+                    applicationVersion: '1.0.0',
+                    applicationIcon:
+                        const Icon(Icons.storefront, color: primary, size: 40),
+                    children: const [Text('بيع واشتري بالقرب منك')],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!kSkipLogin && Repo.loggedIn) ...[
+            const SizedBox(height: 12),
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: tile(Icons.logout, 'تسجيل الخروج', logout,
+                  color: Colors.red),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ───────────────────────── تعديل الملف الشخصي ─────────────────────────
+
+class EditProfileScreen extends StatefulWidget {
+  const EditProfileScreen({super.key});
+
+  @override
+  State<EditProfileScreen> createState() => _EditProfileScreenState();
+}
+
+class _EditProfileScreenState extends State<EditProfileScreen> {
+  final nameCtl = TextEditingController();
+  Json profile = <String, dynamic>{};
+  bool loading = true;
+  bool busy = false;
+  PickedAvatar? newAvatar;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  @override
+  void dispose() {
+    nameCtl.dispose();
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    try {
+      final p = await Repo.profile();
+      if (!mounted) return;
+      setState(() {
+        profile = p;
+        nameCtl.text = '${p['display_name'] ?? ''}';
+        loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> choosePhoto() async {
+    final pk = await pickAvatar(context);
+    if (pk != null && mounted) setState(() => newAvatar = pk);
+  }
+
+  String cooldownMsg(Duration left) {
+    final days = (left.inMinutes / 1440).ceil();
+    if (days <= 1) return 'يمكنك تغيير الاسم بعد يوم واحد';
+    if (days == 2) return 'يمكنك تغيير الاسم بعد يومين';
+    return 'يمكنك تغيير الاسم بعد $days أيام';
+  }
+
+  Future<void> save() async {
+    final newName = nameCtl.text.trim();
+    final oldName = '${profile['display_name'] ?? ''}'.trim();
+    final nameChanged = newName != oldName;
+    if (nameChanged) {
+      if (newName.length < 2 || newName.length > 30) {
+        snack(context, 'الاسم لازم يكون بين 2 و30 حرف');
+        return;
+      }
+      final left = Repo.nameCooldownLeft(profile);
+      if (left != null) {
+        snack(context, cooldownMsg(left));
+        return;
+      }
+    }
+    if (!nameChanged && newAvatar == null) {
+      snack(context, 'ما كو شي تغيّره');
       return;
     }
-    if (Repo.loggedIn) {
-      await supabase.auth.signOut();
-      Repo.favs.clear();
-      if (mounted) setState(() => future = Repo.profile());
-    } else {
-      await ensureLogin(context);
-      if (mounted) setState(() => future = Repo.profile());
+    if (!await ensureLogin(context)) return;
+    if (!mounted) return;
+    setState(() => busy = true);
+    try {
+      await Repo.saveProfile(
+        name: nameChanged ? newName : null,
+        avatar: newAvatar?.bytes,
+        ext: newAvatar?.ext ?? 'jpg',
+      );
+      if (!mounted) return;
+      snack(context, 'تم حفظ التغييرات');
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => busy = false);
+      snack(
+        context,
+        '$e'.contains('NAME_COOLDOWN')
+            ? 'لا يمكن تغيير الاسم إلا مرة كل 7 أيام'
+            : 'تعذر الحفظ: $e',
+      );
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('حسابي')),
-    body: ListView(
-      padding: const EdgeInsets.only(bottom: 130),
-      children: [
-        FutureBuilder<Json>(
-          future: future,
-          builder: (context, snap) {
-            final p = snap.data ?? {};
-            final name = '${p['display_name'] ?? ''}'.trim();
-            return Container(
-              margin: const EdgeInsets.all(12),
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topRight,
-                  end: Alignment.bottomLeft,
-                  colors: [Color(0xFF6D5BFF), primaryDark],
-                ),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                children: [
-                  const CircleAvatar(
-                    radius: 30,
-                    backgroundColor: Colors.white24,
-                    child: Icon(Icons.person, color: Colors.white, size: 34),
+  Widget build(BuildContext context) {
+    final left = loading ? null : Repo.nameCooldownLeft(profile);
+    final Json shown = {
+      ...profile,
+      if (newAvatar != null) 'avatar_bytes': newAvatar!.bytes,
+    };
+    return Scaffold(
+      appBar: AppBar(title: const Text('تعديل الملف الشخصي')),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                const SizedBox(height: 6),
+                Center(
+                  child: AvatarCircle(
+                    profile: shown,
+                    size: 120,
+                    onTap: choosePhoto,
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name.isEmpty ? 'مستخدم سوقنا' : name,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 19,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '${p['phone'] ?? ''}',
-                          style: const TextStyle(color: Colors.white70),
-                        ),
-                      ],
+                ),
+                TextButton(
+                  onPressed: choosePhoto,
+                  child: const Text('تغيير الصورة'),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: nameCtl,
+                  enabled: left == null,
+                  maxLength: 30,
+                  decoration: InputDecoration(
+                    labelText: tt(context, 'الاسم'),
+                    prefixIcon: const Icon(Icons.badge_outlined, color: primary),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
                     ),
                   ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    left != null
+                        ? cooldownMsg(left)
+                        : 'يمكنك تغيير الاسم مرة كل 7 أيام',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: left != null ? priceColor : Colors.black54,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  height: 52,
+                  child: FilledButton.icon(
+                    onPressed: busy ? null : save,
+                    icon: const Icon(Icons.check_rounded),
+                    label: Text(busy ? 'يرجى الانتظار...' : 'حفظ'),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+// ───────────────────────── إعلاناتي + الترويج بالنقاط ─────────────────────────
+
+String adStatusText(dynamic s) {
+  switch ('$s') {
+    case 'active':
+      return 'منشور';
+    case 'pending':
+      return 'قيد المراجعة';
+    case 'rejected':
+      return 'مرفوض';
+    case 'sold':
+      return 'مباع';
+    case 'hidden':
+      return 'مخفي';
+    case 'draft':
+      return 'مسودة';
+    default:
+      return '$s';
+  }
+}
+
+Color adStatusColor(dynamic s) {
+  switch ('$s') {
+    case 'active':
+      return const Color(0xFF12A37A);
+    case 'pending':
+      return const Color(0xFFF09A1B);
+    case 'rejected':
+      return const Color(0xFFE8452C);
+    default:
+      return Colors.black45;
+  }
+}
+
+String shortDate(dynamic v) {
+  final d = DateTime.tryParse('$v')?.toLocal();
+  if (d == null) return '';
+  String two(int n) => n < 10 ? '0$n' : '$n';
+  return '${two(d.day)}/${two(d.month)}';
+}
+
+class MyAdsScreen extends StatefulWidget {
+  const MyAdsScreen({super.key});
+
+  @override
+  State<MyAdsScreen> createState() => _MyAdsScreenState();
+}
+
+class _MyAdsScreenState extends State<MyAdsScreen> {
+  late Future<List<Json>> future;
+  int points = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    future = load();
+  }
+
+  Future<List<Json>> load() async {
+    await Repo.categories();
+    points = await Repo.points();
+    return Repo.ads(mine: true);
+  }
+
+  Future<void> reload() async {
+    setState(() => future = load());
+    await future.catchError((_) => <Json>[]);
+  }
+
+  Future<void> promote(Json ad) async {
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => PromoteSheet(ad: ad, points: points),
+    );
+    if (ok == true && mounted) reload();
+  }
+
+  Widget pointsCard() => Container(
+    margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x1A4F46E5),
+          blurRadius: 14,
+          offset: Offset(0, 6),
+        ),
+      ],
+    ),
+    child: Row(
+      children: [
+        const Icon3D(
+          icon: Icons.stars_rounded,
+          colors: [Color(0xFFFFD66B), Color(0xFFF09A1B)],
+          size: 52,
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'رصيد النقاط',
+                style: TextStyle(color: Colors.black54, fontSize: 12.5),
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    '$points',
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w900,
+                      color: priceColor,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Text('نقطة', style: TextStyle(color: Colors.black54)),
                 ],
               ),
-            );
-          },
-        ),
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            children: [
-              tile(Icons.favorite_border, 'المفضلة',
-                  () => openFavorites(context)),
-              const Divider(height: 1),
-              tile(Icons.campaign_outlined, 'إعلاناتي', () async {
-                if (!await ensureLogin(context)) return;
-                if (!context.mounted) return;
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => Scaffold(
-                      appBar: AppBar(title: const Text('إعلاناتي')),
-                      body: AdsFeed(
-                        loader: () async {
-                          await Repo.categories();
-                          return Repo.ads(mine: true);
-                        },
-                        emptyText: 'ما نشرت أي إعلان بعد',
-                        emptyIcon: Icons.campaign_outlined,
-                      ),
-                    ),
-                  ),
-                );
-              }),
-              const Divider(height: 1),
-              tile(Icons.edit_outlined, 'تعديل الملف الشخصي',
-                  () => snack(context, 'قريباً')),
-              const Divider(height: 1),
-              tile(Icons.notifications_none, 'الإشعارات',
-                  () => snack(context, 'لا توجد إشعارات جديدة')),
-              const Divider(height: 1),
-              tile(Icons.language, 'اللغة', () => snack(context, 'العربية')),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            children: [
-              tile(Icons.help_outline, 'المساعدة والدعم',
-                  () => snack(context, 'قريباً')),
-              const Divider(height: 1),
-              tile(Icons.privacy_tip_outlined, 'سياسة الخصوصية',
-                  () => snack(context, 'قريباً')),
-              const Divider(height: 1),
-              tile(Icons.description_outlined, 'شروط الاستخدام',
-                  () => snack(context, 'قريباً')),
-              const Divider(height: 1),
-              tile(
-                Icons.info_outline,
-                'عن سوقنا',
-                () => showAboutDialog(
-                  context: context,
-                  applicationName: 'سوقنا',
-                  applicationVersion: '1.0.0',
-                  applicationIcon:
-                      const Icon(Icons.storefront, color: primary, size: 40),
-                  children: const [Text('بيع واشتري بالقرب منك')],
-                ),
+              const Text(
+                'استخدم النقاط لترويج إعلاناتك وزيادة ظهورها',
+                style: TextStyle(fontSize: 11.5, color: Colors.black45),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: tile(
-            kSkipLogin || !Repo.loggedIn ? Icons.login : Icons.logout,
-            kSkipLogin || !Repo.loggedIn
-                ? 'تسجيل الدخول برقم الهاتف'
-                : 'تسجيل الخروج',
-            authAction,
-            color: kSkipLogin || !Repo.loggedIn ? null : Colors.red,
-          ),
-        ),
-        if (kSkipLogin)
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(
-              'وضع التجربة: تسجيل الدخول متخطّى والبيانات محلية مؤقتة.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.black45),
-            ),
-          ),
       ],
     ),
   );
+
+  Widget adTile(Json ad) {
+    final images = ad['images'];
+    final hasImg = images is List && images.isNotEmpty;
+    final promoted = Repo.isPromoted(ad);
+    final active = '${ad['status']}' == 'active';
+    final grad = gradOfCategoryId(ad['category_id']);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x144F46E5),
+            blurRadius: 12,
+            offset: Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => AdDetailsScreen(ad: ad)),
+              );
+              if (mounted) reload();
+            },
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: SizedBox(
+                    width: 68,
+                    height: 68,
+                    child: hasImg
+                        ? Image.memory(images[0] as Uint8List, fit: BoxFit.cover)
+                        : Center(
+                            child: Icon3D(
+                              icon: iconOfCategoryId(ad['category_id']),
+                              colors: grad,
+                              size: 60,
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${ad['title']}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        priceText(ad),
+                        style: const TextStyle(
+                          color: priceColor,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: adStatusColor(ad['status'])
+                                  .withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              adStatusText(ad['status']),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: adStatusColor(ad['status']),
+                              ),
+                            ),
+                          ),
+                          if (promoted) ...[
+                            const SizedBox(width: 6),
+                            const Icon(Icons.star_rounded,
+                                size: 15, color: accent),
+                            const Text(
+                              'مروَّج حتى',
+                              style: TextStyle(fontSize: 11, color: accent),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              shortDate(ad['promoted_until']),
+                              style: const TextStyle(
+                                  fontSize: 11, color: accent),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (active)
+            SizedBox(
+              width: double.infinity,
+              height: 42,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: accent),
+                onPressed: () => promote(ad),
+                icon: const Icon(Icons.rocket_launch_rounded, size: 18),
+                label: Text(promoted ? 'تمديد الترويج' : 'ترويج الإعلان'),
+              ),
+            )
+          else
+            const Text(
+              'الترويج متاح بعد موافقة الإدارة على الإعلان',
+              style: TextStyle(fontSize: 12, color: Colors.black45),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('إعلاناتي')),
+    body: FutureBuilder<List<Json>>(
+      future: future,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snap.hasError) {
+          return Center(
+            child: EmptyState(
+              icon: Icons.error_outline,
+              text: 'تعذر تحميل الإعلانات: ${snap.error}',
+            ),
+          );
+        }
+        final ads = snap.data ?? <Json>[];
+        return RefreshIndicator(
+          onRefresh: reload,
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 130),
+            children: [
+              pointsCard(),
+              if (ads.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 40),
+                  child: EmptyState(
+                    icon: Icons.campaign_outlined,
+                    text: 'ما نشرت أي إعلان بعد',
+                  ),
+                )
+              else
+                for (final ad in ads) adTile(ad),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class PromoteSheet extends StatefulWidget {
+  const PromoteSheet({super.key, required this.ad, required this.points});
+  final Json ad;
+  final int points;
+
+  @override
+  State<PromoteSheet> createState() => _PromoteSheetState();
+}
+
+class _PromoteSheetState extends State<PromoteSheet> {
+  int selected = 1;
+  bool busy = false;
+
+  String dayLabel(int days) =>
+      days == 1 ? 'يوم واحد' : (days == 3 ? '3 أيام' : '7 أيام');
+
+  Future<void> confirm() async {
+    final pkg = Repo.promoPackages[selected];
+    final days = pkg['days']!;
+    final cost = pkg['points']!;
+    if (widget.points < cost) {
+      snack(context, 'رصيدك من النقاط غير كافٍ');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await Repo.promoteAd(widget.ad, days, cost);
+      if (!mounted) return;
+      snack(context, 'تم ترويج الإعلان بنجاح');
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => busy = false);
+      snack(
+        context,
+        '$e'.contains('NOT_ENOUGH_POINTS')
+            ? 'رصيدك من النقاط غير كافٍ'
+            : 'تعذر الترويج: $e',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cost = Repo.promoPackages[selected]['points']!;
+    final enough = widget.points >= cost;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'اختر باقة الترويج',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Text('رصيدك الحالي',
+                    style: TextStyle(color: Colors.black54)),
+                const SizedBox(width: 6),
+                Text(
+                  '${widget.points}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    color: priceColor,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Text('نقطة', style: TextStyle(color: Colors.black54)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            for (var i = 0; i < Repo.promoPackages.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => setState(() => selected = i),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 14),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      color: selected == i ? primarySoft : Colors.white,
+                      border: Border.all(
+                        color: selected == i ? primary : Colors.black12,
+                        width: selected == i ? 2 : 1,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          selected == i
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_off,
+                          color: primary,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            dayLabel(Repo.promoPackages[i]['days']!),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${Repo.promoPackages[i]['points']}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            color: priceColor,
+                            fontSize: 16,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Text('نقطة'),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 2),
+            const Text(
+              'الإعلان المروَّج يظهر أولاً في القوائم مع شارة مميز',
+              style: TextStyle(fontSize: 12, color: Colors.black45),
+            ),
+            if (!enough) ...[
+              const SizedBox(height: 6),
+              const Text(
+                'رصيدك من النقاط غير كافٍ',
+                style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+              ),
+            ],
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: accent),
+                onPressed: (busy || !enough) ? null : confirm,
+                icon: const Icon(Icons.rocket_launch_rounded),
+                label: Text(busy ? 'يرجى الانتظار...' : 'ترويج الآن'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ───────────────────────── المساعدة والدعم ─────────────────────────
+
+class SupportScreen extends StatefulWidget {
+  const SupportScreen({super.key});
+
+  @override
+  State<SupportScreen> createState() => _SupportScreenState();
+}
+
+class _SupportScreenState extends State<SupportScreen> {
+  final input = TextEditingController();
+  List<Json> msgs = <Json>[];
+  Timer? timer;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+    if (!kSkipLogin) {
+      timer = Timer.periodic(const Duration(seconds: 6), (_) => load());
+    }
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    input.dispose();
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    try {
+      final m = await Repo.supportMessages();
+      if (mounted) setState(() => msgs = m);
+    } catch (_) {}
+  }
+
+  Future<void> send() async {
+    final text = input.text.trim();
+    if (text.isEmpty) return;
+    input.clear();
+    try {
+      await Repo.sendSupport(text);
+    } catch (e) {
+      if (mounted) snack(context, 'تعذر الإرسال: $e');
+    }
+    await load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = msgs.reversed.toList();
+    return Scaffold(
+      appBar: AppBar(title: const Text('المساعدة والدعم')),
+      body: Column(
+        children: [
+          Expanded(
+            child: items.isEmpty
+                ? const EmptyState(
+                    icon: Icons.support_agent_rounded,
+                    text: 'اكتب استفسارك أو مشكلتك وفريق الدعم يرد عليك هنا',
+                  )
+                : ListView.builder(
+                    reverse: true,
+                    padding: const EdgeInsets.all(12),
+                    itemCount: items.length,
+                    itemBuilder: (_, i) {
+                      final m = items[i];
+                      final fromAdmin = m['from_admin'] == true;
+                      return Align(
+                        alignment: fromAdmin
+                            ? AlignmentDirectional.centerEnd
+                            : AlignmentDirectional.centerStart,
+                        child: Container(
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.of(context).size.width * 0.75,
+                          ),
+                          margin: const EdgeInsets.symmetric(vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 9),
+                          decoration: BoxDecoration(
+                            color: fromAdmin ? Colors.white : primary,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (fromAdmin)
+                                const Text(
+                                  'الدعم',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: primary,
+                                  ),
+                                ),
+                              Text(
+                                '${m['body']}',
+                                style: TextStyle(
+                                  color:
+                                      fromAdmin ? Colors.black87 : Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          if (kSkipLogin)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Text(
+                'وضع التجربة: الرسائل محلية ولا تصل للإدارة بعد',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.5, color: Colors.black45),
+              ),
+            ),
+          SafeArea(
+            top: false,
+            child: Container(
+              color: Colors.white,
+              padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: input,
+                      minLines: 1,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => send(),
+                      decoration: InputDecoration(
+                        hintText: tt(context, 'اكتب رسالتك للدعم...'),
+                        filled: true,
+                        fillColor: const Color(0xFFF1F4F3),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: tt(context, 'إرسال'),
+                    icon: const Icon(Icons.send, color: primary),
+                    onPressed: send,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
