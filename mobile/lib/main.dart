@@ -12,8 +12,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const bool kSkipLogin = true;
 
 SupabaseClient get supabase => Supabase.instance.client;
-const green = Color(0xFF087E72);
-const greenSoft = Color(0xFFE3F3F0);
+const primary = Color(0xFF4F46E5);
+const primaryDark = Color(0xFF3730A3);
+const primarySoft = Color(0xFFEEEBFF);
+const accent = Color(0xFFFF7A1A);
+const priceColor = Color(0xFFE8590C);
+const pageBg = Color(0xFFF6F5FB);
 
 typedef Json = Map<String, dynamic>;
 
@@ -67,8 +71,8 @@ class SouqnaApp extends StatelessWidget {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: green),
-      scaffoldBackgroundColor: const Color(0xFFF7F9F8),
+      colorScheme: ColorScheme.fromSeed(seedColor: primary),
+      scaffoldBackgroundColor: pageBg,
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.white,
         foregroundColor: Colors.black,
@@ -77,7 +81,7 @@ class SouqnaApp extends StatelessWidget {
       ),
       navigationBarTheme: const NavigationBarThemeData(
         backgroundColor: Colors.white,
-        indicatorColor: greenSoft,
+        indicatorColor: primarySoft,
       ),
     ),
     home: const MainShell(),
@@ -138,47 +142,168 @@ String conditionText(dynamic c) {
 }
 
 const Map<String, IconData> _iconByName = {
-  'directions_car': Icons.directions_car_filled_outlined,
-  'home_work': Icons.home_work_outlined,
-  'devices': Icons.devices_other,
-  'chair': Icons.chair_outlined,
-  'checkroom': Icons.checkroom_outlined,
-  'work': Icons.work_outline,
-  'pets': Icons.pets_outlined,
-  'sports_soccer': Icons.sports_soccer_outlined,
-  'kitchen': Icons.kitchen_outlined,
-  'category': Icons.category_outlined,
+  'directions_car': Icons.directions_car_filled_rounded,
+  'home_work': Icons.apartment_rounded,
+  'devices': Icons.devices_rounded,
+  'chair': Icons.chair_rounded,
+  'checkroom': Icons.checkroom_rounded,
+  'work': Icons.work_rounded,
+  'pets': Icons.pets_rounded,
+  'sports_soccer': Icons.sports_soccer_rounded,
+  'kitchen': Icons.kitchen_rounded,
+  'handyman': Icons.handyman_rounded,
+  'category': Icons.category_rounded,
 };
 
-IconData categoryIcon(String? name) {
-  final n = (name ?? '').toLowerCase();
-  if (n.contains('سيار') || n.contains('مركب')) {
-    return Icons.directions_car_filled_outlined;
-  }
+const Map<String, List<Color>> _gradients = {
+  'directions_car': [Color(0xFFFF9A6B), Color(0xFFE8452C)],
+  'home_work': [Color(0xFF7CCBFF), Color(0xFF2D7DD2)],
+  'devices': [Color(0xFFB69CFF), Color(0xFF6D3FE0)],
+  'chair': [Color(0xFFFFD66B), Color(0xFFF09A1B)],
+  'checkroom': [Color(0xFFFF8FC2), Color(0xFFD6336C)],
+  'work': [Color(0xFF6BEBBE), Color(0xFF12A37A)],
+  'pets': [Color(0xFFD9B58F), Color(0xFF8C5A34)],
+  'sports_soccer': [Color(0xFF9CEB6A), Color(0xFF3FA21B)],
+  'kitchen': [Color(0xFF6FDDF0), Color(0xFF1596B5)],
+  'handyman': [Color(0xFF7FE0D6), Color(0xFF16897F)],
+  'category': [Color(0xFFB0BACB), Color(0xFF5B677D)],
+};
+
+String categoryKey(Json c) {
+  final k = '${c['icon']}';
+  if (_iconByName.containsKey(k)) return k;
+  final n = '${c['name_ar']}'.toLowerCase();
+  if (n.contains('سيار') || n.contains('مركب')) return 'directions_car';
   if (n.contains('عقار') || n.contains('بيوت') || n.contains('أراض')) {
-    return Icons.home_work_outlined;
+    return 'home_work';
   }
   if (n.contains('موبايل') || n.contains('هاتف') || n.contains('الكترون') ||
       n.contains('إلكترون')) {
-    return Icons.devices_other;
+    return 'devices';
   }
-  if (n.contains('أجهز')) return Icons.kitchen_outlined;
+  if (n.contains('أجهز')) return 'kitchen';
   if (n.contains('أثاث') || n.contains('اثاث') || n.contains('منزل') ||
       n.contains('مفروش')) {
-    return Icons.chair_outlined;
+    return 'chair';
   }
   if (n.contains('ملابس') || n.contains('أزياء') || n.contains('ازياء')) {
-    return Icons.checkroom_outlined;
+    return 'checkroom';
   }
-  if (n.contains('وظائف') || n.contains('عمل')) return Icons.work_outline;
-  if (n.contains('حيوان') || n.contains('طيور')) return Icons.pets_outlined;
-  if (n.contains('رياض')) return Icons.sports_soccer_outlined;
-  if (n.contains('خدم')) return Icons.handyman_outlined;
-  return Icons.category_outlined;
+  if (n.contains('وظائف') || n.contains('عمل')) return 'work';
+  if (n.contains('حيوان') || n.contains('طيور')) return 'pets';
+  if (n.contains('رياض')) return 'sports_soccer';
+  if (n.contains('خدم')) return 'handyman';
+  return 'category';
 }
 
-IconData categoryIconOf(Json c) =>
-    _iconByName['${c['icon']}'] ?? categoryIcon('${c['name_ar']}');
+IconData categoryIconOf(Json c) => _iconByName[categoryKey(c)]!;
+List<Color> categoryGradientOf(Json c) => _gradients[categoryKey(c)]!;
+
+IconData iconOfCategoryId(dynamic id) {
+  final c = Repo.catOf(id);
+  return c == null ? Icons.category_rounded : categoryIconOf(c);
+}
+
+List<Color> gradOfCategoryId(dynamic id) {
+  final c = Repo.catOf(id);
+  return c == null ? _gradients['category']! : categoryGradientOf(c);
+}
+
+/// أيقونة ثلاثية الأبعاد: تدرّج لوني + ظل + لمعة علوية + ظل للرمز.
+class Icon3D extends StatelessWidget {
+  const Icon3D({
+    super.key,
+    required this.icon,
+    required this.colors,
+    this.size = 56,
+  });
+  final IconData icon;
+  final List<Color> colors;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = size * 0.32;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(r),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: colors,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: colors.last.withOpacity(0.50),
+                    blurRadius: size * 0.28,
+                    offset: Offset(0, size * 0.16),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            left: size * 0.07,
+            right: size * 0.07,
+            top: size * 0.05,
+            height: size * 0.42,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(r * 0.9),
+                  bottom: Radius.circular(size * 0.3),
+                ),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.white.withOpacity(0.55),
+                    Colors.white.withOpacity(0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Center(
+            child: Icon(
+              icon,
+              color: Colors.white,
+              size: size * 0.54,
+              shadows: [
+                Shadow(
+                  color: Colors.black.withOpacity(0.35),
+                  blurRadius: size * 0.08,
+                  offset: Offset(0, size * 0.05),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Widget catIcon3D(Json? c, double size) => Icon3D(
+  icon: c == null ? Icons.category_rounded : categoryIconOf(c),
+  colors: c == null ? _gradients['category']! : categoryGradientOf(c),
+  size: size,
+);
+
+Future<void> openFavorites(BuildContext context) async {
+  if (!await ensureLogin(context)) return;
+  if (!context.mounted) return;
+  await Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => const FavoritesScreen()),
+  );
+}
 
 Future<bool> ensureLogin(BuildContext context) async {
   if (Repo.loggedIn) return true;
@@ -313,10 +438,9 @@ class Repo {
   static final Map<int, Json> catById = {};
   static final Set<String> favs = <String>{};
 
-  static IconData iconOfCategoryId(dynamic id) {
+  static Json? catOf(dynamic id) {
     final key = id is num ? id.toInt() : null;
-    final c = catById[key];
-    return c == null ? Icons.category_outlined : categoryIconOf(c);
+    return catById[key];
   }
 
   static Future<List<Json>> categories() async {
@@ -609,7 +733,7 @@ class LoginRequiredScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.lock_outline, size: 64, color: green),
+            const Icon(Icons.lock_outline, size: 64, color: primary),
             const SizedBox(height: 16),
             const Text(
               'هذه الميزة تحتاج إلى تسجيل الدخول',
@@ -695,7 +819,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.storefront, size: 76, color: green),
+              const Icon(Icons.storefront, size: 76, color: primary),
               const SizedBox(height: 12),
               const Text(
                 'سوقنا',
@@ -765,27 +889,52 @@ class _MainShellState extends State<MainShell> {
   }
 
   Widget get currentPage {
-    if ((index == 2 || index == 3) && !Repo.loggedIn) {
-      return const LoginRequiredScreen();
-    }
+    if (index == 2 && !Repo.loggedIn) return const LoginRequiredScreen();
     switch (index) {
       case 0:
         return HomeScreen(onSeeAllCategories: () => setState(() => index = 1));
       case 1:
         return const CategoriesScreen();
       case 2:
-        return const FavoritesScreen();
-      case 3:
         return const ChatsScreen();
       default:
         return const ProfileScreen();
     }
   }
 
+  Widget navItem(int i, IconData icon, IconData selIcon, String label) {
+    final sel = index == i;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => index = i),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(sel ? selIcon : icon, color: sel ? primary : Colors.black45),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: sel ? FontWeight.bold : FontWeight.normal,
+                color: sel ? primary : Colors.black54,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: currentPage,
-    floatingActionButton: FloatingActionButton.extended(
+    floatingActionButton: FloatingActionButton(
+      tooltip: 'أضف إعلاناً',
+      backgroundColor: accent,
+      foregroundColor: Colors.white,
+      elevation: 6,
+      shape: const CircleBorder(),
       onPressed: () async {
         if (!await ensureLogin(context)) return;
         if (!context.mounted) return;
@@ -795,40 +944,25 @@ class _MainShellState extends State<MainShell> {
         );
         if (mounted) setState(() {});
       },
-      icon: const Icon(Icons.add),
-      label: const Text('أضف إعلاناً'),
+      child: const Icon(Icons.add_rounded, size: 36),
     ),
-    floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: index,
-      onDestinationSelected: (v) => setState(() => index = v),
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home, color: green),
-          label: 'الرئيسية',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.grid_view_outlined),
-          selectedIcon: Icon(Icons.grid_view_rounded, color: green),
-          label: 'الأقسام',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.favorite_border),
-          selectedIcon: Icon(Icons.favorite, color: green),
-          label: 'المفضلة',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.chat_bubble_outline),
-          selectedIcon: Icon(Icons.chat_bubble, color: green),
-          label: 'المحادثات',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.person_outline),
-          selectedIcon: Icon(Icons.person, color: green),
-          label: 'حسابي',
-        ),
-      ],
+    floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+    bottomNavigationBar: BottomAppBar(
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: const CircularNotchedRectangle(),
+      notchMargin: 8,
+      height: 68,
+      padding: EdgeInsets.zero,
+      child: Row(
+        children: [
+          navItem(0, Icons.home_outlined, Icons.home_rounded, 'الرئيسية'),
+          navItem(1, Icons.grid_view_outlined, Icons.grid_view_rounded, 'الأقسام'),
+          const SizedBox(width: 64),
+          navItem(2, Icons.chat_bubble_outline, Icons.chat_bubble_rounded, 'المحادثات'),
+          navItem(3, Icons.person_outline, Icons.person_rounded, 'حسابي'),
+        ],
+      ),
     ),
   );
 }
@@ -836,9 +970,15 @@ class _MainShellState extends State<MainShell> {
 // ───────────────────────── مكونات مشتركة ─────────────────────────
 
 class CategoryTile extends StatelessWidget {
-  const CategoryTile({super.key, required this.category, required this.onTap});
+  const CategoryTile({
+    super.key,
+    required this.category,
+    required this.onTap,
+    this.size = 58,
+  });
   final Json category;
   final VoidCallback onTap;
+  final double size;
 
   @override
   Widget build(BuildContext context) => InkWell(
@@ -847,16 +987,8 @@ class CategoryTile extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 58,
-          height: 58,
-          decoration: BoxDecoration(
-            color: greenSoft,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Icon(categoryIconOf(category), color: green, size: 29),
-        ),
-        const SizedBox(height: 7),
+        catIcon3D(category, size),
+        const SizedBox(height: 9),
         Text(
           '${category['name_ar']}',
           maxLines: 2,
@@ -887,104 +1019,152 @@ class _AdCardState extends State<AdCard> {
     final images = ad['images'];
     final hasImg = images is List && images.isNotEmpty;
     final gov = govOf(ad);
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      elevation: 0,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: widget.onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
+    final grad = gradOfCategoryId(ad['category_id']);
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1A4F46E5),
+            blurRadius: 14,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: widget.onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 92,
-                height: 92,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: greenSoft,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: hasImg
-                    ? Image.memory(images[0] as Uint8List, fit: BoxFit.cover)
-                    : Icon(
-                        Repo.iconOfCategoryId(ad['category_id']),
-                        color: green,
-                        size: 40,
-                      ),
-              ),
-              const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                flex: 5,
+                child: Stack(
                   children: [
-                    Text(
-                      '${ad['title']}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      priceText(ad),
-                      style: const TextStyle(
-                        color: green,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(Icons.location_on_outlined,
-                            size: 15, color: Colors.black45),
-                        const SizedBox(width: 2),
-                        Flexible(
-                          child: Text(
-                            gov.isEmpty ? 'العراق' : gov,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 12, color: Colors.black54),
+                    Positioned.fill(
+                      child: Container(
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(20),
+                          ),
+                          gradient: LinearGradient(
+                            begin: Alignment.topRight,
+                            end: Alignment.bottomLeft,
+                            colors: [
+                              grad.first.withOpacity(0.28),
+                              grad.last.withOpacity(0.12),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        const Icon(Icons.access_time,
-                            size: 15, color: Colors.black45),
-                        const SizedBox(width: 2),
-                        Flexible(
-                          child: Text(
-                            timeAgo(ad['created_at']),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 12, color: Colors.black54),
+                        child: hasImg
+                            ? Image.memory(
+                                images[0] as Uint8List,
+                                fit: BoxFit.cover,
+                                width: double.infinity,
+                              )
+                            : Center(
+                                child: Icon3D(
+                                  icon: iconOfCategoryId(ad['category_id']),
+                                  colors: grad,
+                                  size: 68,
+                                ),
+                              ),
+                      ),
+                    ),
+                    PositionedDirectional(
+                      top: 8,
+                      end: 8,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () async {
+                          if (!await ensureLogin(context)) return;
+                          try {
+                            await Repo.toggleFav(id);
+                          } catch (e) {
+                            if (context.mounted) {
+                              snack(context, 'تعذر التحديث: $e');
+                            }
+                          }
+                          if (mounted) setState(() {});
+                        },
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(color: Colors.black12, blurRadius: 6),
+                            ],
+                          ),
+                          child: Icon(
+                            fav ? Icons.favorite : Icons.favorite_border,
+                            color: fav ? Colors.red : Colors.black45,
+                            size: 20,
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'المفضلة',
-                icon: Icon(
-                  fav ? Icons.favorite : Icons.favorite_border,
-                  color: fav ? Colors.red : Colors.black45,
+              Expanded(
+                flex: 4,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${ad['title']}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                          height: 1.25,
+                        ),
+                      ),
+                      Text(
+                        priceText(ad),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: priceColor,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5,
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          const Icon(Icons.location_on_outlined,
+                              size: 14, color: Colors.black45),
+                          const SizedBox(width: 2),
+                          Expanded(
+                            child: Text(
+                              gov.isEmpty ? 'العراق' : gov,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 11.5, color: Colors.black54),
+                            ),
+                          ),
+                          Text(
+                            timeAgo(ad['created_at']).replaceFirst('منذ ', ''),
+                            maxLines: 1,
+                            style: const TextStyle(
+                                fontSize: 10.5, color: Colors.black38),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                onPressed: () async {
-                  if (!await ensureLogin(context)) return;
-                  try {
-                    await Repo.toggleFav(id);
-                  } catch (e) {
-                    if (context.mounted) snack(context, 'تعذر التحديث: $e');
-                  }
-                  if (mounted) setState(() {});
-                },
               ),
             ],
           ),
@@ -1069,8 +1249,15 @@ class _AdsFeedState extends State<AdsFeed> {
                   EmptyState(icon: widget.emptyIcon, text: widget.emptyText),
                 ],
               )
-            : ListView.builder(
-                padding: const EdgeInsets.only(top: 8, bottom: 96),
+            : GridView.builder(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+                gridDelegate:
+                    const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 0.70,
+                ),
                 itemCount: ads.length,
                 itemBuilder: (_, i) => AdCard(
                   ad: ads[i],
@@ -1133,90 +1320,105 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.storefront, color: green),
-          SizedBox(width: 8),
-          Text('سوقنا'),
-        ],
-      ),
-      actions: [
-        IconButton(
-          tooltip: 'تحديث',
-          icon: const Icon(Icons.refresh),
-          onPressed: reload,
-        ),
-        IconButton(
-          tooltip: 'الإشعارات',
-          icon: const Icon(Icons.notifications_none),
-          onPressed: () => snack(context, 'لا توجد إشعارات جديدة'),
-        ),
-      ],
-    ),
     body: RefreshIndicator(
       onRefresh: reload,
       child: ListView(
         padding: const EdgeInsets.only(bottom: 96),
         children: [
           Container(
-            margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: green,
-              borderRadius: BorderRadius.circular(20),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              MediaQuery.of(context).padding.top + 10,
+              16,
+              20,
             ),
-            child: const Row(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: [Color(0xFF6D5BFF), primaryDark],
+              ),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'كل ما تحتاجه.. أقرب إليك',
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: const Icon(Icons.storefront_rounded,
+                          color: primary),
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'سوقنا',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 21,
+                          fontSize: 24,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      SizedBox(height: 5),
-                      Text(
-                        'تسوّق، بيع، واكتشف عروض منطقتك',
-                        style: TextStyle(color: Colors.white70),
-                      ),
-                    ],
+                    ),
+                    IconButton(
+                      tooltip: 'المفضلة',
+                      icon: const Icon(Icons.favorite_border,
+                          color: Colors.white),
+                      onPressed: () => openFavorites(context),
+                    ),
+                    IconButton(
+                      tooltip: 'الإشعارات',
+                      icon: const Icon(Icons.notifications_none,
+                          color: Colors.white),
+                      onPressed: () => snack(context, 'لا توجد إشعارات جديدة'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'كل ما تحتاجه.. أقرب إليك',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                Icon(Icons.local_offer_outlined, color: Colors.white54, size: 44),
+                const SizedBox(height: 4),
+                const Text(
+                  'تسوّق، بيع، واكتشف عروض منطقتك',
+                  style: TextStyle(color: Colors.white70),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: search,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => reload(),
+                  decoration: InputDecoration(
+                    hintText: 'ابحث عن منتج أو سيارة أو عقار...',
+                    prefixIcon: const Icon(Icons.search, color: primary),
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.arrow_forward, color: primary),
+                      onPressed: reload,
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: TextField(
-              controller: search,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => reload(),
-              decoration: InputDecoration(
-                hintText: 'ابحث عن منتج أو سيارة أو عقار...',
-                prefixIcon: const Icon(Icons.search, color: green),
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.arrow_forward),
-                  onPressed: reload,
-                ),
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 20, 8, 6),
+            padding: const EdgeInsets.fromLTRB(16, 18, 8, 4),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -1231,42 +1433,44 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
-          SizedBox(
-            height: 112,
-            child: FutureBuilder<List<Json>>(
-              future: catsF,
-              builder: (context, cs) {
-                if (!cs.hasData) {
-                  return const Center(
+          FutureBuilder<List<Json>>(
+            future: catsF,
+            builder: (context, cs) {
+              if (!cs.hasData) {
+                return const SizedBox(
+                  height: 110,
+                  child: Center(
                     child: SizedBox(
                       height: 24,
                       width: 24,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
-                  );
-                }
-                return ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  children: cs.data!
-                      .map<Widget>(
-                        (c) => SizedBox(
-                          width: 88,
-                          child: CategoryTile(
-                            category: c,
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => CategoryAdsScreen(category: c),
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
+                  ),
                 );
-              },
-            ),
+              }
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 5,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 4,
+                  childAspectRatio: 0.70,
+                ),
+                itemCount: cs.data!.length,
+                itemBuilder: (_, i) => CategoryTile(
+                  category: cs.data![i],
+                  size: 52,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => CategoryAdsScreen(category: cs.data![i]),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
           FutureBuilder<List<Json>>(
             future: adsF,
@@ -1288,7 +1492,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 10),
                     child: Row(
                       children: [
                         const Expanded(
@@ -1313,19 +1517,32 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icons.inventory_2_outlined,
                         text: 'لا توجد إعلانات حالياً',
                       ),
-                    ),
-                  for (final ad in ads)
-                    AdCard(
-                      ad: ad,
-                      onTap: () async {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => AdDetailsScreen(ad: ad),
-                          ),
-                        );
-                        if (mounted) setState(() {});
-                      },
+                    )
+                  else
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                        childAspectRatio: 0.70,
+                      ),
+                      itemCount: ads.length,
+                      itemBuilder: (_, i) => AdCard(
+                        ad: ads[i],
+                        onTap: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => AdDetailsScreen(ad: ads[i]),
+                            ),
+                          );
+                          if (mounted) setState(() {});
+                        },
+                      ),
                     ),
                 ],
               );
@@ -1399,8 +1616,8 @@ class CategoryAdsScreen extends StatelessWidget {
       title: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(categoryIconOf(category), color: green),
-          const SizedBox(width: 8),
+          catIcon3D(category, 34),
+          const SizedBox(width: 10),
           Flexible(child: Text('${category['name_ar']}')),
         ],
       ),
@@ -1505,13 +1722,13 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
   Widget chip(IconData icon, String text) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     decoration: BoxDecoration(
-      color: greenSoft,
+      color: primarySoft,
       borderRadius: BorderRadius.circular(20),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: green),
+        Icon(icon, size: 16, color: primary),
         const SizedBox(width: 5),
         Text(text, style: const TextStyle(fontSize: 12.5)),
       ],
@@ -1525,6 +1742,7 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
     final hasImg = images is List && images.isNotEmpty;
     final cond = conditionText(ad['condition']);
     final gov = govOf(ad);
+    final grad = gradOfCategoryId(ad['category_id']);
     return Scaffold(
       appBar: AppBar(
         title: const Text('تفاصيل الإعلان'),
@@ -1562,11 +1780,22 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
                     ],
                   )
                 : Container(
-                    color: greenSoft,
-                    child: Icon(
-                      Repo.iconOfCategoryId(ad['category_id']),
-                      size: 96,
-                      color: green,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topRight,
+                        end: Alignment.bottomLeft,
+                        colors: [
+                          grad.first.withOpacity(0.30),
+                          grad.last.withOpacity(0.10),
+                        ],
+                      ),
+                    ),
+                    child: Center(
+                      child: Icon3D(
+                        icon: iconOfCategoryId(ad['category_id']),
+                        colors: grad,
+                        size: 130,
+                      ),
                     ),
                   ),
           ),
@@ -1578,7 +1807,7 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
                 Text(
                   priceText(ad),
                   style: const TextStyle(
-                    color: green,
+                    color: priceColor,
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
                   ),
@@ -1614,8 +1843,8 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
                 Row(
                   children: [
                     const CircleAvatar(
-                      backgroundColor: greenSoft,
-                      child: Icon(Icons.person_outline, color: green),
+                      backgroundColor: primarySoft,
+                      child: Icon(Icons.person_outline, color: primary),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -1626,7 +1855,7 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
-                    const Icon(Icons.verified_user_outlined, color: green),
+                    const Icon(Icons.verified_user_outlined, color: primary),
                   ],
                 ),
                 const SizedBox(height: 22),
@@ -1726,8 +1955,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     return ListTile(
                       tileColor: Colors.white,
                       leading: const CircleAvatar(
-                        backgroundColor: greenSoft,
-                        child: Icon(Icons.person_outline, color: green),
+                        backgroundColor: primarySoft,
+                        child: Icon(Icons.person_outline, color: primary),
                       ),
                       title: Text(
                         '${c['title']}',
@@ -1847,7 +2076,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 12, vertical: 9),
                           decoration: BoxDecoration(
-                            color: mine ? green : Colors.white,
+                            color: mine ? primary : Colors.white,
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Text(
@@ -1890,7 +2119,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                   IconButton(
                     tooltip: 'إرسال',
-                    icon: const Icon(Icons.send, color: green),
+                    icon: const Icon(Icons.send, color: primary),
                     onPressed: send,
                   ),
                 ],
@@ -2019,7 +2248,7 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
 
   InputDecoration deco(String label, IconData icon) => InputDecoration(
     labelText: label,
-    prefixIcon: Icon(icon, color: green),
+    prefixIcon: Icon(icon, color: primary),
     filled: true,
     fillColor: Colors.white,
     border: OutlineInputBorder(
@@ -2047,13 +2276,13 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
                     width: 92,
                     margin: const EdgeInsetsDirectional.only(end: 10),
                     decoration: BoxDecoration(
-                      color: greenSoft,
+                      color: primarySoft,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: const Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.add_a_photo_outlined, color: green, size: 30),
+                        Icon(Icons.add_a_photo_outlined, color: primary, size: 30),
                         SizedBox(height: 4),
                         Text('أضف صور', style: TextStyle(fontSize: 12)),
                       ],
@@ -2137,7 +2366,7 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('السعر قابل للتفاوض'),
-          secondary: const Icon(Icons.sell_outlined, color: green),
+          secondary: const Icon(Icons.sell_outlined, color: primary),
           value: negotiable,
           onChanged: (v) => setState(() => negotiable = v),
         ),
@@ -2220,7 +2449,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget tile(IconData icon, String text, VoidCallback onTap,
       {Color? color}) =>
       ListTile(
-        leading: Icon(icon, color: color ?? green),
+        leading: Icon(icon, color: color ?? primary),
         title: Text(text, style: TextStyle(color: color)),
         trailing: const Icon(Icons.chevron_left, color: Colors.black38),
         onTap: onTap,
@@ -2256,7 +2485,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
               margin: const EdgeInsets.all(12),
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: green,
+                gradient: const LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [Color(0xFF6D5BFF), primaryDark],
+                ),
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Row(
@@ -2300,6 +2533,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           child: Column(
             children: [
+              tile(Icons.favorite_border, 'المفضلة',
+                  () => openFavorites(context)),
+              const Divider(height: 1),
               tile(Icons.campaign_outlined, 'إعلاناتي', () async {
                 if (!await ensureLogin(context)) return;
                 if (!context.mounted) return;
@@ -2357,7 +2593,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   applicationName: 'سوقنا',
                   applicationVersion: '1.0.0',
                   applicationIcon:
-                      const Icon(Icons.storefront, color: green, size: 40),
+                      const Icon(Icons.storefront, color: primary, size: 40),
                   children: const [Text('بيع واشتري بالقرب منك')],
                 ),
               ),
