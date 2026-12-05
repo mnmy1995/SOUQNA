@@ -6,12 +6,13 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/material.dart' as mat show Text;
 import 'package:flutter/services.dart'
-    show FilteringTextInputFormatter, SystemNavigator;
+    show Clipboard, ClipboardData, FilteringTextInputFormatter, SystemNavigator;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// true  = تخطي تسجيل الدخول: التطبيق يشتغل كامل بوضع تجريبي (بدون Supabase).
 /// false = يرجع تسجيل الدخول برقم الهاتف + OTP ويشتغل على Supabase الحقيقي.
@@ -1660,7 +1661,29 @@ class Repo {
       LocalProfile.save();
       return;
     }
-    throw Exception('GATEWAY_NOT_CONNECTED');
+    // 1) السيرفر ينشئ الفاتورة ويرجع رابط صفحة الدفع الآمنة (Mastercard / Google Pay)
+    final res = await supabase.functions
+        .invoke('quick-handler', body: {'amount_iqd': amountIQD});
+    final data = res.data as Map;
+    final invoiceId = '${data['invoice_id']}';
+    final ok = await launchUrl(Uri.parse('${data['redirect_url']}'),
+        mode: LaunchMode.externalApplication);
+    if (!ok) throw Exception('CANNOT_OPEN_CHECKOUT');
+    // 2) ننتظر تأكيد السيرفر (الـ webhook هو اللي يضيف الرصيد، مو التطبيق)
+    for (var i = 0; i < 60; i++) {
+      await Future.delayed(const Duration(seconds: 3));
+      final r = await supabase
+          .from('payment_invoices')
+          .select('status')
+          .eq('id', invoiceId)
+          .maybeSingle();
+      final st = r?['status'];
+      if (st == 'paid') return;
+      if (st == 'failed' || st == 'cancelled') {
+        throw Exception('PAYMENT_FAILED');
+      }
+    }
+    throw Exception('PAYMENT_PENDING');
   }
 
   /// حذف الحساب. بالنسخة الحقيقية يستدعي الدالة delete_my_account (migration 005).
@@ -5236,6 +5259,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 4),
           PointsWalletCard(key: ValueKey(walletKey)),
+          const MyIdCard(),
           const SizedBox(height: 14),
           Container(
             margin: const EdgeInsets.symmetric(horizontal: 12),
@@ -5706,6 +5730,27 @@ class _DonateSheetState extends State<DonateSheet> {
     final expiry = normalizeDigits(expiryCtl.text).trim();
     final cvv = normalizeDigits(cvvCtl.text).trim();
     if (amount <= 0) return snack(context, 'أدخل المبلغ');
+    if (widget.topUp && !kSkipLogin) {
+      if (amount < 5000 || amount % kPointValueIQD != 0) {
+        return snack(context, 'أقل مبلغ 5,000 دينار');
+      }
+      setState(() => busy = true);
+      try {
+        await Repo.topUpByCard(amount);
+        if (!mounted) return;
+        Navigator.pop(context, true);
+        snack(context, 'تم شحن المحفظة');
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => busy = false);
+        snack(
+            context,
+            '$e'.contains('PAYMENT_PENDING')
+                ? 'لم يصل تأكيد الدفع بعد، سيُضاف الرصيد تلقائياً عند نجاحه'
+                : 'تعذر إتمام الدفع، حاول مرة أخرى');
+      }
+      return;
+    }
     if (digits.length != 16 || !luhnOk(digits)) {
       return snack(context, 'رقم البطاقة غير صحيح');
     }
@@ -5897,6 +5942,7 @@ class _DonateSheetState extends State<DonateSheet> {
               ),
             ),
           ],
+          if (!(widget.topUp && !kSkipLogin)) ...[
           const SizedBox(height: 10),
           TextField(
             controller: numberCtl,
@@ -5940,6 +5986,17 @@ class _DonateSheetState extends State<DonateSheet> {
                 ),
               ),
             ],
+          ),
+          ] else const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: Row(children: [
+              Icon(Icons.credit_card_rounded, size: 18, color: primary),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text('ستنتقل لصفحة الدفع الآمنة: Mastercard أو Google Pay',
+                    style: TextStyle(fontSize: 13, color: Colors.black87)),
+              ),
+            ]),
           ),
           const SizedBox(height: 8),
           if (kSkipLogin && widget.topUp)
@@ -7705,6 +7762,73 @@ class LegalScreen extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+/// بطاقة رقم المستخدم (ID) مع زر نسخ
+class MyIdCard extends StatefulWidget {
+  const MyIdCard({super.key});
+
+  @override
+  State<MyIdCard> createState() => _MyIdCardState();
+}
+
+class _MyIdCardState extends State<MyIdCard> {
+  int? publicId;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    if (kSkipLogin) return;
+    try {
+      final r = await supabase
+          .from('profiles')
+          .select('public_id')
+          .eq('id', Repo.myId)
+          .maybeSingle();
+      final v = r?['public_id'];
+      if (mounted && v != null) setState(() => publicId = (v as num).toInt());
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (publicId == null) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: primarySoft,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.badge_outlined, color: primary),
+          const SizedBox(width: 10),
+          const Text('رقم حسابك (ID)',
+              style: TextStyle(color: Colors.black54)),
+          const Spacer(),
+          mat.Text(
+            '$publicId',
+            textDirection: TextDirection.ltr,
+            style: const TextStyle(
+                fontWeight: FontWeight.w900, fontSize: 18, color: primaryDark),
+          ),
+          IconButton(
+            icon: const Icon(Icons.copy_rounded, size: 20, color: primary),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: '$publicId'));
+              snack(context, 'تم نسخ الرقم');
+            },
+          ),
+        ],
       ),
     );
   }
