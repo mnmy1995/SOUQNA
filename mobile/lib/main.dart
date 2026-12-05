@@ -517,7 +517,11 @@ String normalizeDigits(String s) {
 
 String priceText(Json ad) {
   final p = num.tryParse('${ad['price']}');
-  if (p == null) return 'السعر عند الاتصال';
+  if (p == null) {
+    final c = Repo.catOf(ad['category_id']);
+    if (c != null && !catRulesOf(c).price) return 'تواصل مع المعلن';
+    return 'السعر عند الاتصال';
+  }
   final cur = '${ad['currency']}';
   final unit = cur == 'IQD' ? 'د.ع' : (cur == 'USD' ? r'$' : cur);
   return '${NumberFormat('#,###').format(p)} $unit';
@@ -613,6 +617,26 @@ String categoryKey(Json c) {
   if (n.contains('رياض')) return 'sports_soccer';
   if (n.contains('خدم')) return 'handyman';
   return 'category';
+}
+
+/// ما يحتاجه كل قسم بنموذج الإعلان.
+class CatRules {
+  const CatRules({this.price = true, this.condition = true});
+  final bool price; // السعر والعملة والتفاوض
+  final bool condition; // جديد / مستعمل
+}
+
+CatRules catRulesOf(Json? c) {
+  if (c == null) return const CatRules();
+  switch (categoryKey(c)) {
+    case 'work': // خدمات وتوظيف: ماكو سعر ولا حالة
+      return const CatRules(price: false, condition: false);
+    case 'home_work': // عقارات وفنادق
+    case 'pets': // حيوانات وطيور
+      return const CatRules(price: true, condition: false);
+    default: // سيارات، إلكترونيات، أثاث، ملابس، عناية، ألعاب، منتجات منزلية
+      return const CatRules();
+  }
 }
 
 IconData categoryIconOf(Json c) => _iconByName[categoryKey(c)]!;
@@ -3944,6 +3968,16 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
   final List<Uint8List> bytes = [];
 
   bool get editing => widget.ad != null;
+
+  Json? get selCat {
+    for (final c in cats) {
+      if ((c['id'] as num).toInt() == categoryId) return c;
+    }
+    return Repo.catOf(categoryId);
+  }
+
+  CatRules get rules => catRulesOf(selCat);
+  bool get isJobCat => selCat != null && !rules.price && !rules.condition;
   // بالنسخة الحقيقية الصور القديمة ما تنحمّل للتعديل، فنخفي اختيار الصور بوضع التعديل
   bool get canEditImages => !editing || kSkipLogin;
 
@@ -4026,10 +4060,11 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
       snack(context, 'اختر القسم');
       return;
     }
-    final p = price.text.trim().isEmpty
+    final r = rules;
+    final p = (!r.price || price.text.trim().isEmpty)
         ? null
         : num.tryParse(normalizeDigits(price.text.trim()));
-    if (price.text.trim().isNotEmpty && p == null) {
+    if (r.price && price.text.trim().isNotEmpty && p == null) {
       snack(context, 'السعر غير صحيح');
       return;
     }
@@ -4044,8 +4079,8 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
         'description': d,
         'price': p,
         'currency': currency,
-        'negotiable': negotiable,
-        'condition': condition,
+        'negotiable': r.price ? negotiable : false,
+        'condition': r.condition ? condition : 'unspecified',
         'category_id': categoryId,
         'governorate_id': govId,
         'governorate_name': govName,
@@ -4171,6 +4206,7 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
           onChanged: (v) => setState(() => categoryId = v),
         ),
         const SizedBox(height: 12),
+        if (rules.price) ...[
         Row(
           children: [
             Expanded(
@@ -4203,6 +4239,8 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
           value: negotiable,
           onChanged: (v) => setState(() => negotiable = v),
         ),
+        ],
+        if (rules.condition) ...[
         const SizedBox(height: 4),
         SizedBox(
           width: double.infinity,
@@ -4229,6 +4267,7 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
             onSelectionChanged: (s) => setState(() => condition = s.first),
           ),
         ),
+        ],
         const SizedBox(height: 12),
         DropdownButtonFormField<int>(
           value: govs.any((g) => (g['id'] as num).toInt() == govId)
@@ -4249,7 +4288,10 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
           controller: desc,
           minLines: 4,
           maxLines: 8,
-          decoration: deco('وصف الإعلان', Icons.description_outlined),
+          decoration: deco(
+            isJobCat ? 'تفاصيل الوظيفة أو الخدمة' : 'وصف الإعلان',
+            Icons.description_outlined,
+          ),
         ),
         const SizedBox(height: 20),
         FilledButton.icon(
