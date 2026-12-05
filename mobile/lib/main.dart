@@ -289,6 +289,8 @@ const Map<String, String> _en = {
   'غير محدد': 'Not specified',
   'المحافظة': 'Governorate',
   'وصف الإعلان': 'Ad description',
+  'وصف الإعلان (اختياري)': 'Ad description (optional)',
+  'تفاصيل الوظيفة أو الخدمة (اختياري)': 'Job or service details (optional)',
   'نشر الإعلان': 'Publish ad',
   'تسجيل الدخول': 'Log in',
   'هذه الميزة تحتاج إلى تسجيل الدخول': 'This feature requires login',
@@ -3490,13 +3492,18 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
                   ],
                 ),
                 const Divider(height: 32),
-                const Text(
-                  'الوصف',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 6),
-                Text('${ad['description']}', style: const TextStyle(height: 1.6)),
-                const Divider(height: 32),
+                if ('${ad['description'] ?? ''}'.trim().isNotEmpty) ...[
+                  const Text(
+                    'الوصف',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${ad['description']}',
+                    style: const TextStyle(height: 1.6),
+                  ),
+                  const Divider(height: 32),
+                ],
                 Row(
                   children: [
                     CircleAvatar(
@@ -4350,10 +4357,7 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
       snack(context, 'العنوان لازم يكون بين 5 و120 حرف');
       return;
     }
-    if (d.length < 10) {
-      snack(context, 'الوصف لازم يكون 10 أحرف على الأقل');
-      return;
-    }
+    // الوصف اختياري
     if (categoryId == null) {
       snack(context, 'اختر القسم');
       return;
@@ -4610,7 +4614,9 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
           minLines: 4,
           maxLines: 8,
           decoration: deco(
-            isJobCat ? 'تفاصيل الوظيفة أو الخدمة' : 'وصف الإعلان',
+            isJobCat
+                ? 'تفاصيل الوظيفة أو الخدمة (اختياري)'
+                : 'وصف الإعلان (اختياري)',
             Icons.description_outlined,
           ),
         ),
