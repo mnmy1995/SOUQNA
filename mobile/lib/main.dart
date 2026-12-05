@@ -2681,7 +2681,7 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           const HomeAdSlider(),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 18, 8, 4),
+            padding: const EdgeInsets.fromLTRB(16, 2, 12, 0),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -2690,6 +2690,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: Size.zero,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   onPressed: widget.onSeeAllCategories,
                   child: const Text('كل الأقسام'),
                 ),
@@ -2717,7 +2723,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 5,
-                  mainAxisSpacing: 12,
+                  mainAxisSpacing: 6,
                   crossAxisSpacing: 4,
                   childAspectRatio: 0.70,
                 ),
@@ -2755,7 +2761,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 10),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                     child: Row(
                       children: [
                         const Expanded(
