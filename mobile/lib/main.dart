@@ -5,7 +5,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/material.dart' as mat show Text;
-import 'package:flutter/services.dart' show FilteringTextInputFormatter;
+import 'package:flutter/services.dart'
+    show FilteringTextInputFormatter, SystemNavigator;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart' show NumberFormat;
@@ -2077,11 +2078,34 @@ class _MainShellState extends State<MainShell> {
     ),
   );
 
+  DateTime? _lastBack;
+
+  /// زر الرجوع: من أي تبويب يرجع للرئيسية، ومن الرئيسية يحتاج ضغطتين للخروج.
+  void _onBack(bool didPop, Object? result) {
+    if (didPop) return;
+    if (index != 0) {
+      setState(() => index = 0);
+      return;
+    }
+    final now = DateTime.now();
+    final last = _lastBack;
+    if (last != null && now.difference(last) < const Duration(seconds: 3)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _lastBack = now;
+    snack(context, 'اضغط رجوع مرة ثانية للخروج من التطبيق');
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    extendBody: true,
-    body: currentPage,
-    bottomNavigationBar: bottomBar(),
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: _onBack,
+    child: Scaffold(
+      extendBody: true,
+      body: currentPage,
+      bottomNavigationBar: bottomBar(),
+    ),
   );
 }
 
