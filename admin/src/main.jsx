@@ -47,34 +47,26 @@ function Modal({m,close}){
  </div></div>
 }
 
-function fixPhone(p){
- const d=String(p||'').replace(/\D/g,'');
- if(!d)return'';
- if(d.startsWith('964'))return'+'+d;
- if(d.startsWith('0'))return'+964'+d.slice(1);
- return'+964'+d;
-}
+const ADMIN_EMAIL='admin@souqna.example';
 
 function Login({setSession}){
- const[phone,setPhone]=useState('+964'),[pass,setPass]=useState(''),[show,setShow]=useState(false),[busy,setBusy]=useState(false),[msg,setMsg]=useState('');
+ const[pass,setPass]=useState(''),[show,setShow]=useState(false),[busy,setBusy]=useState(false),[msg,setMsg]=useState('');
  async function go(){
   setMsg('');
-  const p=fixPhone(phone);
-  if(p.length<8||!pass){setMsg('اكتب رقم الهاتف وكلمة السر');return}
+  if(!pass){setMsg('اكتب كلمة السر');return}
   setBusy(true);
   try{
-   const{data,error}=await db.auth.signInWithPassword({phone:p,password:pass});
+   const{data,error}=await db.auth.signInWithPassword({email:ADMIN_EMAIL,password:pass});
    if(error)throw error;
    setSession(data.session);
   }catch(e){
-   setMsg(/invalid login/i.test(e.message)?'رقم الهاتف أو كلمة السر غير صحيحة':e.message);
+   setMsg(/invalid login/i.test(e.message)?'كلمة السر غير صحيحة':e.message);
   }
   setBusy(false);
  }
  const onKey=e=>{if(e.key==='Enter')go()};
  return <main className="login"><h1>سوقنا — الإدارة</h1>
-  <input dir="ltr" type="tel" inputMode="tel" autoComplete="username" value={phone} onChange={e=>setPhone(e.target.value)} onKeyDown={onKey} placeholder="رقم الهاتف"/>
-  <input dir="ltr" type={show?'text':'password'} autoComplete="current-password" value={pass} onChange={e=>setPass(e.target.value)} onKeyDown={onKey} placeholder="كلمة السر" style={{marginTop:10}}/>
+  <input dir="ltr" type={show?'text':'password'} autoComplete="current-password" value={pass} onChange={e=>setPass(e.target.value)} onKeyDown={onKey} placeholder="كلمة السر"/>
   <label style={{display:'block',margin:'10px 0',fontSize:13,color:'#667'}}><input type="checkbox" style={{display:'inline',width:'auto',margin:'0 0 0 6px',padding:0}} checked={show} onChange={e=>setShow(e.target.checked)}/> إظهار كلمة السر</label>
   <button disabled={busy} onClick={go}>{busy?'...':'دخول'}</button><p>{msg}</p></main>
 }
