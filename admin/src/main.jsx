@@ -7,7 +7,8 @@ import NotifyPanel from'./NotifyPanel.jsx';
 const url=import.meta.env.VITE_SUPABASE_URL,key=import.meta.env.VITE_SUPABASE_ANON_KEY;
 const db=url&&key?createClient(url,key):null;
 
-const TABS=[['home','الرئيسية'],['ads','الإعلانات'],['reports','البلاغات'],['users','المستخدمون'],['support','الدعم'],['notify','الإشعارات'],['banners','البانرات']];
+const TABS=[['home','الرئيسية'],['ads','الإعلانات'],['reports','البلاغات'],['users','المستخدمون'],['support','الدعم'],['donations','التبرعات'],['notify','الإشعارات'],['banners','البانرات']];
+const POINT_IQD=100; // قيمة النقطة بالدينار (نفس kPointValueIQD بالتطبيق)
 const ST={pending:'قيد المراجعة',active:'منشور',rejected:'مرفوض',hidden:'مخفي',removed:'محذوف',sold:'مباع',draft:'مسودة',
  open:'جديد',reviewing:'قيد المعالجة',resolved:'تمت المعالجة',dismissed:'مهمل',suspended:'موقوف',deleted:'محذوف'};
 const AD_FILTERS=[['pending','قيد المراجعة'],['active','منشورة'],['hidden','مخفية'],['rejected','مرفوضة'],['removed','محذوفة'],['all','الكل']];
@@ -147,6 +148,10 @@ function App(){
     data.forEach(m=>{const k=m.ticket_id||('u'+m.user_id);const t=map[k]||(map[k]={id:k,ticket_id:m.ticket_id,user_id:m.user_id,name:who(pm[m.user_id])||String(m.user_id).slice(0,8),phone:(pm[m.user_id]||{}).phone,subject:(tm[m.ticket_id]||{}).subject,status:(tm[m.ticket_id]||{}).status||'open',messages:[],last:m.sent_at});t.messages.unshift(m)});
     const list=Object.values(map).map(t=>({...t,needsReply:t.status!=='closed'&&!t.messages[t.messages.length-1].from_admin}));
     list.sort((a,b)=>b.last.localeCompare(a.last));setRows(list);
+   }else if(tab==='donations'){
+    const{data,error}=await db.rpc('admin_donations');
+    if(error)throw error;
+    setRows(data||[]);
    }else if(tab==='banners'){
     const{data,error}=await db.from('home_banners').select('*').order('sort_order',{ascending:true});
     if(error)throw error;
@@ -253,6 +258,7 @@ function App(){
    return{list:f,counts:rows.reduce((c,u)=>(c[u.account_status]=(c[u.account_status]||0)+1,c),{all:rows.length})};
   }
   if(tab==='banners')return{list:rows,counts:{}};
+  if(tab==='donations')return{list:rows.filter(d=>matches(q,[d.display_name],[d.phone])),counts:{}};
   if(tab==='support')return{list:rows.filter(t=>matches(q,[t.name],[t.phone])),counts:{}};
   return{list:[],counts:{}};
  },[tab,rows,extra,filter,q]);
@@ -284,7 +290,7 @@ function App(){
    <input className="search" value={q} onChange={e=>setQ(e.target.value)} placeholder={tab==='users'?'ابحث بالاسم أو رقم الهاتف':tab==='reports'?'ابحث بالسبب أو الاسم أو الرقم أو عنوان الإعلان':'ابحث بالعنوان أو اسم/رقم البائع'}/>
    <div className="chips">{filters.map(([v,l])=><button key={v} className={'chip'+(filter===v?' on':'')} onClick={()=>setFilter(v)}>{l}<i>{view.counts[v]||0}</i></button>)}</div>
   </div>}
-  {tab==='support'&&<div className="tools"><input className="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="ابحث بالاسم أو الرقم"/></div>}
+  {(tab==='support'||tab==='donations')&&<div className="tools"><input className="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="ابحث بالاسم أو الرقم"/></div>}
   {loading&&<p className="muted">جاري التحميل...</p>}
   {!loading&&tab!=='home'&&tab!=='notify'&&!(tab==='support'&&thread)&&view.list.length===0&&<p className="empty">لا توجد نتائج</p>}
 
@@ -302,6 +308,21 @@ function App(){
      <button className="danger" onClick={()=>deleteBanner(b)}>حذف</button>
     </div></article>)}
   </section>}
+
+  {tab==='donations'&&(()=>{
+   const tp=view.list.reduce((n,d)=>n+(Number(d.points)||0),0),donors=new Set(view.list.map(d=>d.user_id)).size;
+   return <section>
+    <section className="grid">
+     <div className="stat"><b>{view.list.length}</b><span>عدد التبرعات</span></div>
+     <div className="stat"><b>{tp.toLocaleString('en')}</b><span>مجموع النقاط</span></div>
+     <div className="stat"><b>{(tp*POINT_IQD).toLocaleString('en')}</b><span>بالدينار العراقي</span></div>
+     <div className="stat"><b>{donors}</b><span>عدد المتبرعين</span></div>
+    </section>
+    {view.list.map((d,i)=><article key={d.donation_id||i} className="card">
+     <div className="line"><b>{d.display_name||'—'}</b><span className="tag">{Number(d.points).toLocaleString('en')} نقطة</span></div>
+     <div className="meta">{d.phone&&<span dir="ltr">{d.phone}</span>}<span>{(Number(d.points)*POINT_IQD).toLocaleString('en')} دينار</span>{d.created_at&&<span>{fmt(d.created_at)}</span>}</div>
+    </article>)}
+   </section>})()}
 
   {tab==='notify'&&<NotifyPanel db={db} setMsg={t=>t&&say(t)}/>}
 
