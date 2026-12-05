@@ -1935,7 +1935,6 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                   maxLength: 30,
                   decoration: const InputDecoration(
                     labelText: 'الاسم واللقب',
-                    hintText: 'مثال: علي الموسوي',
                     counterText: '',
                     prefixIcon: Icon(Icons.person_outline),
                     border: OutlineInputBorder(),
@@ -1949,7 +1948,6 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                 textDirection: TextDirection.ltr,
                 decoration: const InputDecoration(
                   labelText: 'رقم الهاتف',
-                  hintText: '07701234567',
                   prefixIcon: Icon(Icons.phone_outlined),
                   border: OutlineInputBorder(),
                 ),
