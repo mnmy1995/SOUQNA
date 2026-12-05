@@ -873,6 +873,20 @@ class Repo {
     return catById[key];
   }
 
+  static Future<List<Json>> banners() async {
+    if (kSkipLogin) return <Json>[];
+    try {
+      final rows = await supabase
+          .from('home_banners')
+          .select('id,image_url')
+          .eq('is_active', true)
+          .order('sort_order', ascending: true);
+      return List<Json>.from(rows);
+    } catch (_) {
+      return <Json>[];
+    }
+  }
+
   static Future<List<Json>> categories() async {
     List<Json> list;
     if (kSkipLogin) {
@@ -2422,6 +2436,130 @@ class _AdsFeedState extends State<AdsFeed> {
 
 // ───────────────────────── الرئيسية ─────────────────────────
 
+/// سلايدر إعلاني بالصفحة الرئيسية (الصور تُدار من لوحة الإدارة).
+class HomeAdSlider extends StatefulWidget {
+  const HomeAdSlider({super.key});
+
+  @override
+  State<HomeAdSlider> createState() => _HomeAdSliderState();
+}
+
+class _HomeAdSliderState extends State<HomeAdSlider> {
+  final _pc = PageController();
+  late final Future<List<Json>> _f = Repo.banners();
+  Timer? _timer;
+  int _i = 0;
+  int _n = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || !_pc.hasClients || _n < 2) return;
+      _pc.animateToPage(
+        (_i + 1) % _n,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _pc.dispose();
+    super.dispose();
+  }
+
+  Widget _placeholder() => Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft,
+            colors: [Color(0xFF6D5BFF), primaryDark],
+          ),
+        ),
+        alignment: Alignment.center,
+        child: const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.campaign_rounded, color: Colors.white, size: 40),
+            SizedBox(height: 6),
+            Text(
+              'مساحتك الإعلانية هنا',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<Json>>(
+        future: _f,
+        builder: (context, snap) {
+          final list = snap.data ?? <Json>[];
+          final loading = snap.connectionState == ConnectionState.waiting;
+          _n = list.length;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: Column(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: SizedBox(
+                    height: 170,
+                    width: double.infinity,
+                    child: loading
+                        ? Container(color: const Color(0xFFE9E7F7))
+                        : list.isEmpty
+                            ? _placeholder()
+                            : PageView.builder(
+                                controller: _pc,
+                                itemCount: list.length,
+                                onPageChanged: (v) => setState(() => _i = v),
+                                itemBuilder: (_, k) => Image.network(
+                                  '${list[k]['image_url']}',
+                                  fit: BoxFit.cover,
+                                  width: double.infinity,
+                                  loadingBuilder: (c, child, p) => p == null
+                                      ? child
+                                      : Container(
+                                          color: const Color(0xFFE9E7F7)),
+                                  errorBuilder: (_, __, ___) => _placeholder(),
+                                ),
+                              ),
+                  ),
+                ),
+                if (list.length > 1) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var k = 0; k < list.length; k++)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 250),
+                          margin: const EdgeInsets.symmetric(horizontal: 3),
+                          width: k == _i ? 18 : 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: k == _i ? primary : const Color(0xFFCFCBEA),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      );
+}
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.onSeeAllCategories, this.onFavorites});
   final VoidCallback? onSeeAllCategories;
@@ -2472,6 +2610,30 @@ class _HomeScreenState extends State<HomeScreen> {
         // الهيدر ثابت فوق وما يتحرك مع السحب
         ProfileHeader(
           future: profileF,
+          searchBar: SizedBox(
+            height: 52,
+            child: TextField(
+              controller: search,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => reload(),
+              decoration: InputDecoration(
+                hintText: tt(context, 'ابحث عن منتج أو سيارة أو عقار...'),
+                hintMaxLines: 1,
+                prefixIcon: const Icon(Icons.search, color: primary),
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.arrow_forward, color: primary),
+                  onPressed: reload,
+                ),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: EdgeInsets.zero,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
           onNotifications: () => openNotifications(context),
           onFavorites: () {
             final f = widget.onFavorites;
@@ -2488,56 +2650,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: ListView(
         padding: const EdgeInsets.only(bottom: 130),
         children: [
-          Container(
-            margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topRight,
-                end: Alignment.bottomLeft,
-                colors: [Color(0xFF6D5BFF), primaryDark],
-              ),
-              borderRadius: BorderRadius.circular(28),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'كل ما تحتاجه.. أقرب إليك',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'تسوّق، بيع، واكتشف عروض منطقتك',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: search,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => reload(),
-                  decoration: InputDecoration(
-                    hintText: tt(context, 'ابحث عن منتج أو سيارة أو عقار...'),
-                    prefixIcon: const Icon(Icons.search, color: primary),
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.arrow_forward, color: primary),
-                      onPressed: reload,
-                    ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          const HomeAdSlider(),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 18, 8, 4),
             child: Row(
@@ -4160,7 +4273,9 @@ class ProfileHeader extends StatelessWidget {
     required this.onNotifications,
     this.onAvatarTap,
     this.topPadding = 10,
+    this.searchBar,
   });
+  final Widget? searchBar;
   final Future<Json> future;
   final VoidCallback onFavorites;
   final VoidCallback onNotifications;
@@ -4256,6 +4371,9 @@ class ProfileHeader extends StatelessWidget {
         ),
         child: Row(
           children: [
+            if (searchBar != null)
+              Expanded(child: searchBar!)
+            else ...[
             GestureDetector(
               onTap: onAvatarTap,
               child: Container(
@@ -4308,6 +4426,7 @@ class ProfileHeader extends StatelessWidget {
                 ],
               ),
             ),
+            ],
             squareBtn(context, Icons.notifications_none_rounded, 'الإشعارات',
                 onNotifications,
                 bg: const Color(0xFFE6E2FF),
