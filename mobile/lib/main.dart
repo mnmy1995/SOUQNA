@@ -1544,6 +1544,8 @@ class Repo {
     {'days': 1, 'points': 20},
     {'days': 3, 'points': 50},
     {'days': 7, 'points': 100},
+    {'days': 30, 'points': 350}, // شهر
+    {'days': 180, 'points': 1500}, // 6 أشهر
   ];
 
   static bool isPromoted(Json ad) {
@@ -6434,15 +6436,43 @@ class PromoteSheet extends StatefulWidget {
 class _PromoteSheetState extends State<PromoteSheet> {
   int selected = 1;
   bool busy = false;
+  late int points = widget.points;
 
-  String dayLabel(int days) =>
-      days == 1 ? 'يوم واحد' : (days == 3 ? '3 أيام' : '7 أيام');
+  String dayLabel(int days) {
+    switch (days) {
+      case 1:
+        return 'يوم واحد';
+      case 3:
+        return '3 أيام';
+      case 7:
+        return '7 أيام';
+      case 30:
+        return 'شهر كامل';
+      case 180:
+        return '6 أشهر';
+      default:
+        return '$days يوم';
+    }
+  }
+
+  Future<void> topUp() async {
+    final changed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => DonateSheet(points: points, topUp: true),
+    );
+    if (changed == true) {
+      final p = await Repo.points();
+      if (mounted) setState(() => points = p);
+    }
+  }
 
   Future<void> confirm() async {
     final pkg = Repo.promoPackages[selected];
     final days = pkg['days']!;
     final cost = pkg['points']!;
-    if (widget.points < cost) {
+    if (points < cost) {
       snack(context, 'رصيدك من النقاط غير كافٍ');
       return;
     }
@@ -6467,9 +6497,9 @@ class _PromoteSheetState extends State<PromoteSheet> {
   @override
   Widget build(BuildContext context) {
     final cost = Repo.promoPackages[selected]['points']!;
-    final enough = widget.points >= cost;
+    final enough = points >= cost;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -6486,7 +6516,7 @@ class _PromoteSheetState extends State<PromoteSheet> {
                     style: TextStyle(color: Colors.black54)),
                 const SizedBox(width: 6),
                 Text(
-                  '${widget.points}',
+                  '$points',
                   style: const TextStyle(
                     fontWeight: FontWeight.w900,
                     color: priceColor,
@@ -6560,6 +6590,18 @@ class _PromoteSheetState extends State<PromoteSheet> {
               ),
             ],
             const SizedBox(height: 14),
+            if (!enough) ...[
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: OutlinedButton.icon(
+                  onPressed: busy ? null : topUp,
+                  icon: const Icon(Icons.account_balance_wallet_rounded),
+                  label: const Text('شحن المحفظة'),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             SizedBox(
               width: double.infinity,
               height: 52,
