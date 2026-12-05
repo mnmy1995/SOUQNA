@@ -640,6 +640,112 @@ CatRules catRulesOf(Json? c) {
   }
 }
 
+/// حقل إضافي بنموذج الإعلان حسب القسم (يتخزن بعمود attributes).
+class AdField {
+  const AdField(
+    this.key,
+    this.label,
+    this.type, {
+    this.options = const [],
+    this.required = false,
+    this.icon = Icons.tune,
+    this.chip,
+    this.suffix,
+    this.visibleIf,
+  });
+  final String key;
+  final String label;
+  final String type; // select | text | number | year
+  final List<String> options;
+  final bool required;
+  final IconData icon;
+  final String? chip; // بادئة تظهر بالتفاصيل
+  final String? suffix;
+  final bool Function(Map<String, dynamic> attrs)? visibleIf;
+}
+
+List<String> _yearOptions() {
+  final now = DateTime.now().year;
+  return [for (var y = now + 1; y >= 1970; y--) '$y'];
+}
+
+bool _notBicycle(Map<String, dynamic> a) => a['vehicle_type'] != 'دراجة هوائية';
+bool _notLand(Map<String, dynamic> a) => a['property_type'] != 'أرض';
+
+List<AdField> adFieldsFor(Json? c) {
+  if (c == null) return const [];
+  switch (categoryKey(c)) {
+    case 'directions_car':
+      return [
+        const AdField('vehicle_type', 'نوع المركبة', 'select',
+            options: ['سيارة', 'دراجة نارية', 'دراجة هوائية', 'أخرى'],
+            required: true, icon: Icons.directions_car_outlined),
+        const AdField('brand', 'الماركة (مثال: تويوتا)', 'text',
+            icon: Icons.badge_outlined, chip: 'الماركة'),
+        AdField('year', 'سنة الموديل', 'select',
+            options: _yearOptions(),
+            required: true,
+            icon: Icons.calendar_month_outlined,
+            chip: 'موديل',
+            visibleIf: _notBicycle),
+        const AdField('mileage', 'الممشى (كم)', 'number',
+            icon: Icons.speed_outlined,
+            chip: 'الممشى',
+            suffix: 'كم',
+            visibleIf: _notBicycle),
+      ];
+    case 'home_work':
+      return [
+        const AdField('property_type', 'نوع العقار', 'select',
+            options: [
+              'بيت', 'شقة', 'أرض', 'محل تجاري', 'مكتب', 'فندق', 'مزرعة', 'أخرى'
+            ],
+            required: true, icon: Icons.home_work_outlined),
+        const AdField('deal', 'نوع العرض', 'select',
+            options: ['للبيع', 'للإيجار'],
+            required: true, icon: Icons.handshake_outlined),
+        const AdField('area', 'المساحة (م²)', 'number',
+            icon: Icons.square_foot_outlined, chip: 'المساحة', suffix: 'م²'),
+        AdField('rooms', 'عدد الغرف', 'number',
+            icon: Icons.bed_outlined, chip: 'غرف', visibleIf: _notLand),
+      ];
+    case 'work':
+      return const [
+        AdField('job_type', 'نوع الإعلان', 'select',
+            options: ['مطلوب موظف', 'أبحث عن عمل', 'خدمة'],
+            required: true, icon: Icons.work_outline),
+      ];
+    case 'devices':
+      return const [
+        AdField('brand', 'الماركة (مثال: سامسونج)', 'text',
+            icon: Icons.badge_outlined, chip: 'الماركة'),
+      ];
+    case 'checkroom':
+      return const [
+        AdField('audience', 'الفئة', 'select',
+            options: ['رجالي', 'نسائي', 'أطفال', 'للجميع'],
+            icon: Icons.people_outline),
+      ];
+    default:
+      return const [];
+  }
+}
+
+/// نصوص الحقول الإضافية لعرضها كشارات بصفحة تفاصيل الإعلان.
+List<String> attrChips(Json ad) {
+  final raw = ad['attributes'];
+  if (raw is! Map) return const [];
+  final c = Repo.catOf(ad['category_id']);
+  final out = <String>[];
+  for (final f in adFieldsFor(c)) {
+    final v = raw[f.key];
+    if (v == null || '$v'.trim().isEmpty) continue;
+    final val = f.suffix == null ? '$v' : '$v ${f.suffix}';
+    out.add(f.chip == null ? val : '${f.chip} $val');
+  }
+  return out;
+}
+
 IconData categoryIconOf(Json c) => _iconByName[categoryKey(c)]!;
 List<Color> categoryGradientOf(Json c) => _gradients[categoryKey(c)]!;
 
@@ -959,7 +1065,7 @@ class Repo {
   }
 
   static const _cols =
-      'id,seller_id,status,title,description,price,currency,negotiable,condition,created_at,category_id,governorate_id,governorates(name_ar),ad_promotions(ends_at),ad_images(storage_path,display_order)';
+      'id,seller_id,status,title,description,price,currency,negotiable,condition,attributes,created_at,category_id,governorate_id,governorates(name_ar),ad_promotions(ends_at),ad_images(storage_path,display_order)';
 
   static Future<List<Json>> ads({
     int? categoryId,
@@ -1240,6 +1346,7 @@ class Repo {
         'currency': d['currency'],
         'negotiable': d['negotiable'],
         'condition': d['condition'],
+        'attributes': d['attributes'] ?? <String, dynamic>{},
         'category_id': d['category_id'],
         'governorate': d['governorate_name'] ?? '',
         'images': bytes,
@@ -1259,6 +1366,7 @@ class Repo {
           'currency': d['currency'],
           'negotiable': d['negotiable'],
           'condition': d['condition'],
+          'attributes': d['attributes'] ?? <String, dynamic>{},
           'status': 'active',
         })
         .select('id')
@@ -1304,6 +1412,7 @@ class Repo {
       'currency': d['currency'],
       'negotiable': d['negotiable'],
       'condition': d['condition'],
+      'attributes': d['attributes'] ?? <String, dynamic>{},
     }).eq('id', ad['id']).eq('seller_id', myId);
     ad['title'] = d['title'];
     ad['description'] = d['description'];
@@ -1311,6 +1420,7 @@ class Repo {
     ad['currency'] = d['currency'];
     ad['negotiable'] = d['negotiable'];
     ad['condition'] = d['condition'];
+    ad['attributes'] = d['attributes'] ?? <String, dynamic>{};
     ad['category_id'] = d['category_id'];
     ad['governorate_id'] = d['governorate_id'];
   }
@@ -3343,6 +3453,7 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
                     if (gov.isNotEmpty) chip(Icons.location_on_outlined, gov),
                     chip(Icons.access_time, timeAgo(ad['created_at'])),
                     if (cond.isNotEmpty) chip(Icons.new_releases_outlined, cond),
+                    for (final t in attrChips(ad)) chip(Icons.info_outline, t),
                     if (ad['negotiable'] == true)
                       chip(Icons.sell_outlined, 'قابل للتفاوض'),
                   ],
@@ -3999,6 +4110,56 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
 
   bool get editing => widget.ad != null;
 
+  final Map<String, dynamic> attrs = {};
+  final Map<String, TextEditingController> attrCtl = {};
+
+  TextEditingController ctlFor(String key) =>
+      attrCtl.putIfAbsent(key, () => TextEditingController(
+          text: attrs[key] == null ? '' : '${attrs[key]}'));
+
+  List<AdField> get visibleFields =>
+      adFieldsFor(selCat).where((f) => f.visibleIf == null || f.visibleIf!(attrs)).toList();
+
+  void setCategory(int? v) {
+    if (v == categoryId) return;
+    setState(() {
+      categoryId = v;
+      attrs.clear();
+      for (final c in attrCtl.values) {
+        c.dispose();
+      }
+      attrCtl.clear();
+    });
+  }
+
+  Widget attrWidget(AdField f) {
+    final label = f.required ? '${f.label} *' : f.label;
+    if (f.type == 'select') {
+      final cur = '${attrs[f.key] ?? ''}';
+      return DropdownButtonFormField<String>(
+        value: f.options.contains(cur) ? cur : null,
+        decoration: deco(label, f.icon),
+        items: [
+          for (final o in f.options) DropdownMenuItem(value: o, child: Text(o)),
+        ],
+        onChanged: (v) => setState(() {
+          if (v == null) {
+            attrs.remove(f.key);
+          } else {
+            attrs[f.key] = v;
+          }
+        }),
+      );
+    }
+    return TextField(
+      controller: ctlFor(f.key),
+      keyboardType:
+          f.type == 'number' ? TextInputType.number : TextInputType.text,
+      decoration: deco(label, f.icon),
+      onChanged: (v) => attrs[f.key] = v.trim(),
+    );
+  }
+
   Json? get selCat {
     for (final c in cats) {
       if ((c['id'] as num).toInt() == categoryId) return c;
@@ -4025,6 +4186,10 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
       currency = '${a['currency'] ?? 'IQD'}';
       condition = '${a['condition'] ?? 'unspecified'}';
       negotiable = a['negotiable'] == true;
+      final at = a['attributes'];
+      if (at is Map) {
+        at.forEach((k, v) => attrs['$k'] = v);
+      }
       final c = a['category_id'];
       if (c is num) categoryId = c.toInt();
       final g = a['governorate_id'];
@@ -4058,6 +4223,9 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
     title.dispose();
     desc.dispose();
     price.dispose();
+    for (final c in attrCtl.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -4090,6 +4258,24 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
       snack(context, 'اختر القسم');
       return;
     }
+    for (final f in visibleFields) {
+      final v = '${attrs[f.key] ?? ''}'.trim();
+      if (f.required && v.isEmpty) {
+        snack(context, 'حدد: ${f.label}');
+        return;
+      }
+    }
+    final attrOut = <String, dynamic>{};
+    for (final f in visibleFields) {
+      final raw = '${attrs[f.key] ?? ''}'.trim();
+      if (raw.isEmpty) continue;
+      if (f.type == 'number') {
+        final n = num.tryParse(normalizeDigits(raw));
+        if (n != null) attrOut[f.key] = n;
+      } else {
+        attrOut[f.key] = raw;
+      }
+    }
     final r = rules;
     final p = (!r.price || price.text.trim().isEmpty)
         ? null
@@ -4111,6 +4297,7 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
         'currency': currency,
         'negotiable': r.price ? negotiable : false,
         'condition': r.condition ? condition : 'unspecified',
+        'attributes': attrOut,
         'category_id': categoryId,
         'governorate_id': govId,
         'governorate_name': govName,
@@ -4233,9 +4420,13 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
                 child: Text('${c['name_ar']}'),
               ),
           ],
-          onChanged: (v) => setState(() => categoryId = v),
+          onChanged: setCategory,
         ),
         const SizedBox(height: 12),
+        for (final f in visibleFields) ...[
+          attrWidget(f),
+          const SizedBox(height: 12),
+        ],
         if (rules.price) ...[
         Row(
           children: [
