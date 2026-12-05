@@ -563,6 +563,8 @@ const Map<String, IconData> _iconByName = {
   'sports_soccer': Icons.sports_soccer_rounded,
   'kitchen': Icons.kitchen_rounded,
   'handyman': Icons.handyman_rounded,
+  'spa': Icons.spa_rounded,
+  'card_giftcard': Icons.card_giftcard_rounded,
   'category': Icons.category_rounded,
 };
 
@@ -577,6 +579,8 @@ const Map<String, List<Color>> _gradients = {
   'sports_soccer': [Color(0xFF9CEB6A), Color(0xFF3FA21B)],
   'kitchen': [Color(0xFF6FDDF0), Color(0xFF1596B5)],
   'handyman': [Color(0xFF7FE0D6), Color(0xFF16897F)],
+  'spa': [Color(0xFFFFB3D9), Color(0xFFC2418F)],
+  'card_giftcard': [Color(0xFFFFB86B), Color(0xFFE5532D)],
   'category': [Color(0xFFB0BACB), Color(0xFF5B677D)],
 };
 
@@ -584,6 +588,10 @@ String categoryKey(Json c) {
   final k = '${c['icon']}';
   if (_iconByName.containsKey(k)) return k;
   final n = '${c['name_ar']}'.toLowerCase();
+  if (n.contains('عناية') || n.contains('بشر')) return 'spa';
+  if (n.contains('ألعاب') || n.contains('العاب') || n.contains('هدايا')) {
+    return 'card_giftcard';
+  }
   if (n.contains('سيار') || n.contains('مركب')) return 'directions_car';
   if (n.contains('عقار') || n.contains('بيوت') || n.contains('أراض')) {
     return 'home_work';
@@ -900,10 +908,7 @@ class Repo {
       list = List<Json>.from(rows);
     }
     const hidden = {
-      'وظائف وخدمات',
-      'الحيوانات والطيور',
       'الرياضة والهوايات',
-      'الأجهزة المنزلية',
       'أخرى',
     };
     list = list.where((c) => !hidden.contains('${c['name_ar']}')).toList();
