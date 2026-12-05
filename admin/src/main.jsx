@@ -87,7 +87,7 @@ function App(){
  const[tab,setTab]=useState('home'),[filter,setFilter]=useState(''),[q,setQ]=useState('');
  const[rows,setRows]=useState([]),[extra,setExtra]=useState({}),[loading,setLoading]=useState(false);
  const[toast,setToast]=useState(null),[modal,setModal]=useState(null),[stats,setStats]=useState(null);
- const[openId,setOpenId]=useState(null),[reply,setReply]=useState('');
+ const[openId,setOpenId]=useState(null),[reply,setReply]=useState(''),[pid,setPid]=useState(''),[ppts,setPpts]=useState('');
 
  const say=(text,bad)=>{setToast({text,bad});setTimeout(()=>setToast(null),3500)};
  const go=(t,f,s)=>{setTab(t);setFilter(f??DEFAULT_FILTER[t]??'');setQ(s||'');setOpenId(null)};
@@ -130,7 +130,7 @@ function App(){
     const cnt={};data.forEach(r=>{const t=target(r);if(t)cnt[t]=(cnt[t]||0)+1});
     setExtra({ads,pm,cnt,target});setRows(data);
    }else if(tab==='users'){
-    const{data,error}=await db.from('profiles').select('id,display_name,phone,account_status,suspended_reason,created_at').order('created_at',{ascending:false}).limit(1000);
+    const{data,error}=await db.from('profiles').select('id,public_id,display_name,phone,account_status,suspended_reason,created_at').order('created_at',{ascending:false}).limit(1000);
     if(error)throw error;
     const{data:pts}=await db.from('user_points').select('user_id,balance');const bal={};(pts||[]).forEach(p=>{bal[p.user_id]=p.balance});
     const{data:rp}=await db.from('reports').select('ad_id,reported_user_id');
@@ -187,6 +187,12 @@ function App(){
   const run=reason=>rpc('admin_set_user_status',{p_user:u.id,p_status:status,p_reason:reason||null},status==='suspended'?'تم إيقاف الحساب وإخفاء إعلاناته':'تم تفعيل الحساب',()=>load());
   if(status==='suspended')askModal({title:'إيقاف الحساب',text:who(u)+' — سيتم إخفاء كل إعلاناته',field:'سبب الإيقاف',required:true,danger:true,confirm:'إيقاف',onConfirm:run});
   else run('');
+ }
+ function addPointsById(){
+  const id=Number(String(pid).replace(/\D/g,'')),n=Number(String(ppts).replace(/\D/g,''));
+  if(!id||!n){say('اكتب رقم الـ ID وعدد النقاط',true);return}
+  if(!confirm('إضافة '+n+' نقطة للمستخدم رقم '+id+'؟'))return;
+  rpc('admin_add_points_by_id',{p_public_id:id,p_points:n},'تمت إضافة النقاط',()=>{setPid('');setPpts('');load()});
  }
  function warn(userId,name){
   askModal({title:'تحذير '+name,field:'نص التحذير',required:true,confirm:'إرسال التحذير',onConfirm:m=>rpc('admin_warn_user',{p_user:userId,p_message:m},'تم إرسال التحذير')});
@@ -254,7 +260,7 @@ function App(){
    return{list:f,counts:rows.reduce((c,r)=>(c[grp(r)]=(c[grp(r)]||0)+1,c),{all:rows.length})};
   }
   if(tab==='users'){
-   const f=rows.filter(u=>(filter==='all'||u.account_status===filter)&&matches(q,[u.display_name,u.id],[u.phone]));
+   const f=rows.filter(u=>(filter==='all'||u.account_status===filter)&&matches(q,[u.display_name,u.id,u.public_id],[u.phone]));
    return{list:f,counts:rows.reduce((c,u)=>(c[u.account_status]=(c[u.account_status]||0)+1,c),{all:rows.length})};
   }
   if(tab==='banners')return{list:rows,counts:{}};
@@ -287,7 +293,7 @@ function App(){
   </section>}
 
   {filters&&<div className="tools">
-   <input className="search" value={q} onChange={e=>setQ(e.target.value)} placeholder={tab==='users'?'ابحث بالاسم أو رقم الهاتف':tab==='reports'?'ابحث بالسبب أو الاسم أو الرقم أو عنوان الإعلان':'ابحث بالعنوان أو اسم/رقم البائع'}/>
+   <input className="search" value={q} onChange={e=>setQ(e.target.value)} placeholder={tab==='users'?'ابحث بالاسم أو الرقم أو الـ ID':tab==='reports'?'ابحث بالسبب أو الاسم أو الرقم أو عنوان الإعلان':'ابحث بالعنوان أو اسم/رقم البائع'}/>
    <div className="chips">{filters.map(([v,l])=><button key={v} className={'chip'+(filter===v?' on':'')} onClick={()=>setFilter(v)}>{l}<i>{view.counts[v]||0}</i></button>)}</div>
   </div>}
   {(tab==='support'||tab==='donations')&&<div className="tools"><input className="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="ابحث بالاسم أو الرقم"/></div>}
@@ -360,9 +366,10 @@ function App(){
     <button onClick={()=>handleReport(r,'resolve','تمت المعالجة',{noModal:true})}>تمت المعالجة</button>
    </div>}</article>})}</section>}
 
+  {tab==='users'&&<div className="tools"><input className="search" value={pid} onChange={e=>setPid(e.target.value)} placeholder="رقم الـ ID" inputMode="numeric" dir="ltr"/><input className="search" value={ppts} onChange={e=>setPpts(e.target.value)} placeholder="عدد النقاط" inputMode="numeric" dir="ltr"/><button onClick={addPointsById}>إضافة نقاط بالـ ID</button></div>}
   {tab==='users'&&<section>{view.list.map(u=>{const isAdm=(extra.adm||new Set()).has(u.id),n=(extra.cnt||{})[u.id]||0;return <article key={u.id} className="card">
    <div className="line"><b>{who(u)}</b><Badge s={u.account_status}/></div>
-   <div className="meta">{u.phone&&<span dir="ltr">{u.phone}</span>}<span>انضم: {fmt(u.created_at)}</span><span>النقاط: {(extra.bal||{})[u.id]||0}</span>{n>0&&<span className="warnTag">⚠ {n} بلاغ</span>}{isAdm&&<span className="tag">مدير</span>}</div>
+   <div className="meta"><span dir="ltr">ID: {u.public_id}</span>{u.phone&&<span dir="ltr">{u.phone}</span>}<span>انضم: {fmt(u.created_at)}</span><span>النقاط: {(extra.bal||{})[u.id]||0}</span>{n>0&&<span className="warnTag">⚠ {n} بلاغ</span>}{isAdm&&<span className="tag">مدير</span>}</div>
    {u.suspended_reason&&u.account_status==='suspended'&&<div className="note">سبب الإيقاف: {u.suspended_reason}</div>}
    <div className="actions">
     {!isAdm&&u.account_status==='active'&&<button className="danger" onClick={()=>setUserStatus(u,'suspended')}>إيقاف</button>}
