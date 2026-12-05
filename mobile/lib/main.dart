@@ -1124,6 +1124,25 @@ class Repo {
       if (ids != null) f = f.inFilter('id', ids.toList());
       final rows = await f.order('created_at', ascending: false).limit(80);
       list = List<Json>.from(rows);
+      // الإعلانات المروّجة الفعّالة تنجلب دائماً حتى لو كانت قديمة (خارج آخر 80)
+      if (!mine) {
+        try {
+          var pf = supabase
+              .from('ads')
+              .select(_cols.replaceFirst(
+                  'ad_promotions(ends_at)', 'ad_promotions!inner(ends_at)'))
+              .eq('status', 'active')
+              .gt('ad_promotions.ends_at',
+                  DateTime.now().toUtc().toIso8601String());
+          if (categoryId != null) pf = pf.eq('category_id', categoryId);
+          if (ids != null) pf = pf.inFilter('id', ids.toList());
+          final prow = await pf.order('created_at', ascending: false);
+          final have = {for (final a in list) '${a['id']}'};
+          for (final a in prow) {
+            if (!have.contains('${a['id']}')) list.add(Json.from(a));
+          }
+        } catch (_) {}
+      }
     }
     for (final r in list) {
       final ims = r['ad_images'];
@@ -1148,7 +1167,15 @@ class Repo {
         r['promoted_until'] = best;
       }
     }
-    final promotedFirst = list.where(isPromoted).toList();
+    final promotedFirst = list.where(isPromoted).toList()
+      ..sort((a, b) {
+        // الأطول باقة (أبعد تاريخ انتهاء) أول، وعند التساوي الأحدث نشراً
+        final ea = DateTime.tryParse('${a['promoted_until']}');
+        final eb = DateTime.tryParse('${b['promoted_until']}');
+        final c = (eb ?? DateTime(1970)).compareTo(ea ?? DateTime(1970));
+        if (c != 0) return c;
+        return '${b['created_at']}'.compareTo('${a['created_at']}');
+      });
     final others = list.where((a) => !isPromoted(a)).toList();
     list = [...promotedFirst, ...others];
     final t = term.trim().toLowerCase();
