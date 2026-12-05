@@ -1286,6 +1286,22 @@ class Repo {
     return List<Json>.from(rows);
   }
 
+  /// تعليم إشعار واحد كمقروء (عند الضغط عليه).
+  static Future<void> markNotificationRead(String id) async {
+    if (kSkipLogin) {
+      if (unreadNotifs.value > 0) unreadNotifs.value--;
+      return;
+    }
+    try {
+      await supabase
+          .from('notifications')
+          .update({'read_at': DateTime.now().toUtc().toIso8601String()})
+          .eq('id', id)
+          .filter('read_at', 'is', null);
+    } catch (_) {}
+    refreshUnreadNotifs();
+  }
+
   static Future<void> markNotificationsRead() async {
     if (kSkipLogin) return;
     try {
@@ -3569,10 +3585,65 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Future<List<Json>> _load() async {
-    final rows = await Repo.notifications();
-    // نعلّمها كمقروءة بعد جلبها (الصفوف الحالية تحتفظ بحالتها لعرض النقطة)
-    Repo.markNotificationsRead();
-    return rows;
+    // لا نعلّم الكل كمقروء تلقائياً: الإشعار يصير مقروء فقط لما المستخدم يضغط عليه
+    return Repo.notifications();
+  }
+
+  // ألوان الإشعارات (غيّرها من هنا)
+  static const Color _unreadBg = Color(0xFFE3F6EC); // خلفية غير المقروء
+  static const Color _unreadBorder = Color(0xFF2EAD6B); // إطار غير المقروء
+  static const Color _readBg = Colors.white; // خلفية المقروء
+  static const Color _dotColor = Color(0xFF2EAD6B); // لون النقطة
+
+  void _open(List<Json> items, int i) {
+    final n = items[i];
+    if (n['read_at'] == null) {
+      setState(() => n['read_at'] = DateTime.now().toUtc().toIso8601String());
+      Repo.markNotificationRead('${n['id']}');
+    }
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${n['title']}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Text(
+                      '${n['body'] ?? ''}',
+                      style: const TextStyle(fontSize: 15, height: 1.6),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  timeAgo(n['created_at']),
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -3614,11 +3685,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               final n = items[i];
               final unread = n['read_at'] == null;
               final body = '${n['body'] ?? ''}';
-              return Container(
+              return InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => _open(items, i),
+                child: Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: unread ? const Color(0xFFEDEAFF) : Colors.white,
+                  color: unread ? _unreadBg : _readBg,
                   borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: unread ? _unreadBorder : Colors.transparent,
+                    width: 1.2,
+                  ),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -3629,7 +3707,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       height: 9,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: unread ? primary : Colors.transparent,
+                        color: unread ? _dotColor : Colors.transparent,
                       ),
                     ),
                     Expanded(
@@ -3645,7 +3723,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           ),
                           if (body.isNotEmpty) ...[
                             const SizedBox(height: 4),
-                            Text(body),
+                            Text(body, maxLines: 2, overflow: TextOverflow.ellipsis),
                           ],
                           const SizedBox(height: 6),
                           Text(
@@ -3659,6 +3737,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       ),
                     ),
                   ],
+                ),
                 ),
               );
             },
