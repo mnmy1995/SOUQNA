@@ -28,6 +28,19 @@ const pageBg = Color(0xFFF6F5FB);
 /// قيمة النقطة الواحدة بالدينار العراقي. غيّر الرقم هنا فقط وكل التطبيق يتحدث.
 const int kPointValueIQD = 100;
 
+/// سعر الدولار بالدينار العراقي (للعرض فقط). غيّره حسب السوق.
+const int kUsdRateIQD = 1500;
+
+/// يرجع نص السعر لعدد من النقاط: "35,000 دينار • ≈ \$23".
+String pointsPriceText(int points) {
+  final iqd = points * kPointValueIQD;
+  final usd = iqd / kUsdRateIQD;
+  final usdTxt = usd == usd.roundToDouble()
+      ? usd.toStringAsFixed(0)
+      : usd.toStringAsFixed(1);
+  return '${NumberFormat('#,###').format(iqd)} دينار  •  ≈ \$$usdTxt';
+}
+
 typedef Json = Map<String, dynamic>;
 
 Future<void> main() async {
@@ -6562,22 +6575,45 @@ class _PromoteSheetState extends State<PromoteSheet> {
                             ),
                           ),
                         ),
-                        Text(
-                          '${Repo.promoPackages[i]['points']}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w900,
-                            color: priceColor,
-                            fontSize: 16,
-                          ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '${Repo.promoPackages[i]['points']}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    color: priceColor,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Text('نقطة'),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              pointsPriceText(Repo.promoPackages[i]['points']!),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.black54,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 4),
-                        const Text('نقطة'),
                       ],
                     ),
                   ),
                 ),
               ),
             const SizedBox(height: 2),
+            Text(
+              'كل نقطة = ${fmtNum(kPointValueIQD)} دينار عراقي',
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+            const SizedBox(height: 4),
             const Text(
               'الإعلان المروَّج يظهر أولاً في القوائم مع شارة مميز',
               style: TextStyle(fontSize: 12, color: Colors.black45),
