@@ -343,6 +343,8 @@ const Map<String, String> _en = {
   'يمكنك تغيير الاسم بعد يومين': 'You can change your name in 2 days',
   'تغيير الصورة': 'Change photo',
   'الاسم': 'Name',
+  'الاسم واللقب': 'Full name',
+  'مثال: علي الموسوي': 'e.g. Ali Al-Moussawi',
   'حفظ': 'Save',
   'رصيد النقاط': 'Points balance',
   'استخدم النقاط لترويج إعلاناتك وزيادة ظهورها': 'Use points to promote your ads and get more views',
@@ -976,14 +978,23 @@ class Repo {
   static String phoneEmail(String digits) => '$digits@phone.souqna.app';
 
   /// إنشاء حساب برقم الهاتف + كلمة المرور (بدون رمز تحقق).
-  static Future<void> signUpWithPhone(String digits, String password) async {
-    final res = await supabase.auth
-        .signUp(email: phoneEmail(digits), password: password);
+  static Future<void> signUpWithPhone(
+    String digits,
+    String password, {
+    String name = '',
+  }) async {
+    final res = await supabase.auth.signUp(
+      email: phoneEmail(digits),
+      password: password,
+      data: {'display_name': name},
+    );
     if (res.session == null) throw Exception('CONFIRMATION_REQUIRED');
+    // نخزّن الاسم والرقم بجدول profiles
     try {
-      await supabase
-          .from('profiles')
-          .update({'phone': '+$digits'}).eq('id', res.user!.id);
+      await supabase.from('profiles').update({
+        'display_name': name,
+        'phone': '+$digits',
+      }).eq('id', res.user!.id);
     } catch (_) {}
   }
 
@@ -1845,11 +1856,17 @@ class PhoneLoginScreen extends StatefulWidget {
 }
 
 class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
+  final fullName = TextEditingController();
   final phone = TextEditingController();
   final pass = TextEditingController();
   bool registerMode = false, busy = false, hide = true;
 
   Future<void> submit() async {
+    final name = fullName.text.trim();
+    if (registerMode && (name.length < 2 || name.length > 30)) {
+      snack(context, 'اكتب اسمك ولقبك (من 2 إلى 30 حرف)');
+      return;
+    }
     final digits = Repo.normalizePhone(phone.text);
     if (digits == null) {
       snack(context, 'اكتب رقم الهاتف بشكل صحيح مثل 07701234567');
@@ -1862,7 +1879,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
     setState(() => busy = true);
     try {
       if (registerMode) {
-        await Repo.signUpWithPhone(digits, pass.text);
+        await Repo.signUpWithPhone(digits, pass.text, name: name);
       } else {
         await Repo.signInWithPhone(digits, pass.text);
       }
@@ -1911,6 +1928,21 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
               ),
               const Text('بيع واشتري بالقرب منك'),
               const SizedBox(height: 28),
+              if (registerMode) ...[
+                TextField(
+                  controller: fullName,
+                  textInputAction: TextInputAction.next,
+                  maxLength: 30,
+                  decoration: const InputDecoration(
+                    labelText: 'الاسم واللقب',
+                    hintText: 'مثال: علي الموسوي',
+                    counterText: '',
+                    prefixIcon: Icon(Icons.person_outline),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               TextField(
                 controller: phone,
                 keyboardType: TextInputType.phone,
