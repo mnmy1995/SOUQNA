@@ -31,6 +31,16 @@ async function profilesMap(ids){
  return m;
 }
 
+function SupportImg({path}){
+ const[url,setUrl]=useState(null),[err,setErr]=useState('');
+ useEffect(()=>{let ok=true;
+  db.storage.from('support-images').createSignedUrl(path,3600).then(({data,error})=>{if(!ok)return;if(error)setErr(error.message);else setUrl(data.signedUrl)});
+  return()=>{ok=false}},[path]);
+ if(err)return <div className="note">تعذر تحميل الصورة: {err}</div>;
+ if(!url)return <div className="muted">جاري تحميل الصورة...</div>;
+ return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="صورة المشكلة" style={{maxWidth:'100%',maxHeight:320,borderRadius:10,marginTop:8,display:'block'}}/></a>
+}
+
 function Badge({s}){return <span className={'badge b-'+s}>{ST[s]||s}</span>}
 
 function Modal({m,close}){
@@ -288,7 +298,7 @@ function App(){
 
   {tab==='support'&&(thread?<section>
    <article className="card"><div className="line"><b>{thread.name}</b><button className="ghost" onClick={()=>setOpenId(null)}>رجوع</button></div></article>
-   {thread.messages.map(m=><article key={m.id} className={'card msg'+(m.from_admin?' mine':'')}><small>{m.from_admin?'الدعم':'المستخدم'} — {fmt(m.sent_at)}</small><div>{m.body}</div></article>)}
+   {thread.messages.map(m=><article key={m.id} className={'card msg'+(m.from_admin?' mine':'')}><small>{m.from_admin?'الدعم':'المستخدم'} — {fmt(m.sent_at)}</small><div>{m.body&&m.body!=='📷 صورة'?m.body:(m.image_path?'':m.body)}</div>{m.image_path&&<SupportImg path={m.image_path}/>}</article>)}
    <article className="card"><textarea value={reply} onChange={e=>setReply(e.target.value)} placeholder="اكتب الرد..."/><div className="actions"><button onClick={()=>sendReply(thread)}>إرسال الرد</button>{thread.ticket_id&&<button className="ghost" onClick={()=>closeTicket(thread,thread.status==='closed'?'open':'closed')}>{thread.status==='closed'?'إعادة فتح':'إغلاق التذكرة'}</button>}</div></article>
   </section>:<section>{view.list.map(t=><article key={t.id} className="card">
    <div className="line"><b>{t.name}</b>{t.status==='closed'&&<span className="badge b-hidden">مغلقة</span>}{t.needsReply&&<span className="badge b-open">بانتظار الرد</span>}</div>
