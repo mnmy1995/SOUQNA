@@ -1637,6 +1637,34 @@ class Repo {
       LocalProfile.clearAll();
       return;
     }
+    // مسح الملفات عن طريق Storage API (سوبابيس يمنع مسحها من SQL)
+    final uid = supabase.auth.currentUser?.id;
+    if (uid != null) {
+      try {
+        final imgs = await supabase
+            .from('ad_images')
+            .select('storage_path, ads!inner(seller_id)')
+            .eq('ads.seller_id', uid);
+        final paths = <String>[
+          for (final r in imgs as List)
+            if ('${r['storage_path'] ?? ''}'.isNotEmpty) '${r['storage_path']}',
+        ];
+        if (paths.isNotEmpty) {
+          await supabase.storage.from('ad-images').remove(paths);
+        }
+      } catch (_) {}
+      try {
+        final prof = await supabase
+            .from('profiles')
+            .select('avatar_path')
+            .eq('id', uid)
+            .maybeSingle();
+        final ap = '${prof?['avatar_path'] ?? ''}';
+        if (ap.isNotEmpty) {
+          await supabase.storage.from('avatars').remove([ap]);
+        }
+      } catch (_) {}
+    }
     await supabase.rpc('delete_my_account');
     await supabase.auth.signOut();
     favs.clear();
