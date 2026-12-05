@@ -275,6 +275,8 @@ const Map<String, String> _en = {
   'اختر القسم': 'Choose a category',
   'السعر غير صحيح': 'Invalid price',
   'تم نشر الإعلان': 'Ad published',
+  'تم استلام إعلانك وهو قيد المراجعة قبل النشر': 'Your ad was received and is under review before publishing',
+  'تم حفظ التعديلات، وإعلانك قيد المراجعة قبل النشر': 'Changes saved, your ad is under review before publishing',
   'تم إرسال الإعلان للمراجعة وسيظهر بعد الموافقة': 'Ad sent for review and will appear after approval',
   'أضف صور': 'Add photos',
   'عنوان الإعلان': 'Ad title',
@@ -1398,7 +1400,8 @@ class Repo {
     );
   }
 
-  static Future<void> createAd(
+  /// ينشر الإعلان ويرجع حالته: active (منشور) أو pending (قيد المراجعة).
+  static Future<String> createAd(
     Json d,
     List<XFile> files,
     List<Uint8List> bytes,
@@ -1420,7 +1423,7 @@ class Repo {
         'governorate': d['governorate_name'] ?? '',
         'images': bytes,
       });
-      return;
+      return 'active';
     }
     final uid = myId;
     final row = await supabase
@@ -1438,7 +1441,7 @@ class Repo {
           'attributes': d['attributes'] ?? <String, dynamic>{},
           'status': 'active',
         })
-        .select('id')
+        .select('id,status')
         .single();
     for (var i = 0; i < files.length; i++) {
       final name = files[i].name.toLowerCase();
@@ -1456,10 +1459,11 @@ class Repo {
         {'ad_id': row['id'], 'storage_path': path, 'display_order': i},
       );
     }
+    return '${row['status']}';
   }
 
   /// تعديل إعلان. يبقى منشوراً مباشرة بدون مراجعة.
-  static Future<void> updateAd(Json ad, Json d, {List<Uint8List>? bytes}) async {
+  static Future<String> updateAd(Json ad, Json d, {List<Uint8List>? bytes}) async {
     if (kSkipLogin) {
       ad['title'] = d['title'];
       ad['description'] = d['description'];
@@ -1470,9 +1474,9 @@ class Repo {
       ad['category_id'] = d['category_id'];
       ad['governorate'] = d['governorate_name'] ?? '';
       if (bytes != null) ad['images'] = List<Uint8List>.from(bytes);
-      return;
+      return 'active';
     }
-    await supabase.from('ads').update({
+    final upd = await supabase.from('ads').update({
       'category_id': d['category_id'],
       'governorate_id': d['governorate_id'],
       'title': d['title'],
@@ -1482,7 +1486,7 @@ class Repo {
       'negotiable': d['negotiable'],
       'condition': d['condition'],
       'attributes': d['attributes'] ?? <String, dynamic>{},
-    }).eq('id', ad['id']).eq('seller_id', myId);
+    }).eq('id', ad['id']).eq('seller_id', myId).select('status');
     ad['title'] = d['title'];
     ad['description'] = d['description'];
     ad['price'] = d['price'];
@@ -1492,6 +1496,9 @@ class Repo {
     ad['attributes'] = d['attributes'] ?? <String, dynamic>{};
     ad['category_id'] = d['category_id'];
     ad['governorate_id'] = d['governorate_id'];
+    final st = upd.isNotEmpty ? '${upd.first['status']}' : 'active';
+    ad['status'] = st;
+    return st;
   }
 
   /// مسح إعلان. بالنسخة الحقيقية يتخفّى (hidden) لأن قاعدة البيانات ما تسمح بالحذف النهائي.
@@ -4492,20 +4499,24 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
         'governorate_name': govName,
       };
       if (editing) {
-        await Repo.updateAd(
+        final st = await Repo.updateAd(
           widget.ad!,
           data,
           bytes: canEditImages ? bytes : null,
         );
         if (!mounted) return;
-        const msg = 'تم حفظ التعديلات';
+        final msg = st == 'pending'
+            ? 'تم حفظ التعديلات، وإعلانك قيد المراجعة قبل النشر'
+            : 'تم حفظ التعديلات';
         Navigator.pop(context, true);
         snack(context, msg);
         return;
       }
-      await Repo.createAd(data, files, bytes);
+      final st = await Repo.createAd(data, files, bytes);
       if (!mounted) return;
-      const msg = 'تم نشر الإعلان';
+      final msg = st == 'pending'
+          ? 'تم استلام إعلانك وهو قيد المراجعة قبل النشر'
+          : 'تم نشر الإعلان';
       Navigator.pop(context);
       snack(context, msg);
     } catch (e) {
