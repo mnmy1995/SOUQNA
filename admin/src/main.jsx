@@ -92,8 +92,8 @@ function App(){
   const[a,r,u,s]=await Promise.all([
    c('ads',x=>x.eq('status','pending')),c('reports',x=>x.in('status',['open','reviewing'])),
    c('profiles',x=>x.eq('account_status','suspended')),
-   db.from('support_messages').select('user_id,from_admin,sent_at').order('sent_at',{ascending:false}).limit(500).then(({data})=>{
-    const seen={};let n=0;(data||[]).forEach(m=>{if(seen[m.user_id])return;seen[m.user_id]=1;if(!m.from_admin)n++});return n})]);
+   db.from('support_messages').select('user_id,ticket_id,from_admin,sent_at').order('sent_at',{ascending:false}).limit(500).then(({data})=>{
+    const seen={};let n=0;(data||[]).forEach(m=>{const k=m.ticket_id||m.user_id;if(seen[k])return;seen[k]=1;if(!m.from_admin)n++});return n})]);
   setStats({ads:a,reports:r,users:u,support:s});
  },[]);
 
@@ -129,11 +129,13 @@ function App(){
     const{data:adm}=await db.from('admin_users').select('user_id');
     setExtra({bal,cnt,adm:new Set((adm||[]).map(a=>a.user_id))});setRows(data);
    }else if(tab==='support'){
-    const{data,error}=await db.from('support_messages').select('*').order('sent_at',{ascending:false}).limit(500);
+    const{data,error}=await db.from('support_messages').select('*').order('sent_at',{ascending:false}).limit(1000);
     if(error)throw error;
+    const{data:tk}=await db.from('support_tickets').select('id,subject,status').limit(1000);
+    const tm={};(tk||[]).forEach(t=>{tm[t.id]=t});
     const pm=await profilesMap(data.map(m=>m.user_id));const map={};
-    data.forEach(m=>{const t=map[m.user_id]||(map[m.user_id]={id:m.user_id,user_id:m.user_id,name:who(pm[m.user_id])||m.user_id.slice(0,8),phone:(pm[m.user_id]||{}).phone,messages:[],last:m.sent_at});t.messages.unshift(m)});
-    const list=Object.values(map).map(t=>({...t,needsReply:!t.messages[t.messages.length-1].from_admin}));
+    data.forEach(m=>{const k=m.ticket_id||('u'+m.user_id);const t=map[k]||(map[k]={id:k,ticket_id:m.ticket_id,user_id:m.user_id,name:who(pm[m.user_id])||String(m.user_id).slice(0,8),phone:(pm[m.user_id]||{}).phone,subject:(tm[m.ticket_id]||{}).subject,status:(tm[m.ticket_id]||{}).status||'open',messages:[],last:m.sent_at});t.messages.unshift(m)});
+    const list=Object.values(map).map(t=>({...t,needsReply:t.status!=='closed'&&!t.messages[t.messages.length-1].from_admin}));
     list.sort((a,b)=>b.last.localeCompare(a.last));setRows(list);
    }else setRows([]);
   }catch(e){say(e.message,true)}
@@ -174,10 +176,15 @@ function App(){
   askModal({title:'نقاط '+who(u),text:'اكتب عدد النقاط (رقم سالب للخصم)',field:'مثال: 50',required:true,confirm:'تنفيذ',initial:'50',
    onConfirm:v=>{const n=Number(v);if(!n){say('رقم غير صالح',true);return}return rpc('admin_add_points',{p_user:u.id,p_amount:n},'تم تحديث النقاط',()=>load())}});
  }
- async function sendReply(userId){
+ async function sendReply(t){
   const body=reply.trim();if(!body)return;
-  const{error}=await db.from('support_messages').insert({user_id:userId,sender_id:session.user.id,from_admin:true,body});
+  const{error}=await db.from('support_messages').insert({ticket_id:t.ticket_id||null,user_id:t.user_id,sender_id:session.user.id,from_admin:true,body});
   if(error){say(error.message,true);return}setReply('');say('تم إرسال الرد');load();
+ }
+ async function closeTicket(t,status){
+  if(!t.ticket_id)return;
+  const{error}=await db.from('support_tickets').update({status}).eq('id',t.ticket_id);
+  if(error){say(error.message,true);return}say(status==='closed'?'تم إغلاق التذكرة':'أُعيد فتح التذكرة');load();
  }
 
  const view=useMemo(()=>{
@@ -210,7 +217,7 @@ function App(){
   <button onClick={()=>db.auth.signOut()}>خروج</button></main>;
 
  const filters=tab==='ads'?AD_FILTERS:tab==='reports'?REP_FILTERS:tab==='users'?USER_FILTERS:null;
- const thread=tab==='support'?rows.find(r=>r.user_id===openId):null;
+ const thread=tab==='support'?rows.find(r=>r.id===openId):null;
  const A=extra.pm||{};
 
  return <main>
@@ -282,11 +289,11 @@ function App(){
   {tab==='support'&&(thread?<section>
    <article className="card"><div className="line"><b>{thread.name}</b><button className="ghost" onClick={()=>setOpenId(null)}>رجوع</button></div></article>
    {thread.messages.map(m=><article key={m.id} className={'card msg'+(m.from_admin?' mine':'')}><small>{m.from_admin?'الدعم':'المستخدم'} — {fmt(m.sent_at)}</small><div>{m.body}</div></article>)}
-   <article className="card"><textarea value={reply} onChange={e=>setReply(e.target.value)} placeholder="اكتب الرد..."/><div className="actions"><button onClick={()=>sendReply(thread.user_id)}>إرسال الرد</button></div></article>
+   <article className="card"><textarea value={reply} onChange={e=>setReply(e.target.value)} placeholder="اكتب الرد..."/><div className="actions"><button onClick={()=>sendReply(thread)}>إرسال الرد</button>{thread.ticket_id&&<button className="ghost" onClick={()=>closeTicket(thread,thread.status==='closed'?'open':'closed')}>{thread.status==='closed'?'إعادة فتح':'إغلاق التذكرة'}</button>}</div></article>
   </section>:<section>{view.list.map(t=><article key={t.id} className="card">
-   <div className="line"><b>{t.name}</b>{t.needsReply&&<span className="badge b-open">بانتظار الرد</span>}</div>
-   <p className="desc">{t.messages[t.messages.length-1].body.slice(0,90)}</p>
-   <div className="actions"><button onClick={()=>{setOpenId(t.user_id);setReply('')}}>فتح المحادثة</button></div></article>)}</section>)}
+   <div className="line"><b>{t.name}</b>{t.status==='closed'&&<span className="badge b-hidden">مغلقة</span>}{t.needsReply&&<span className="badge b-open">بانتظار الرد</span>}</div>
+   <p className="desc">{(t.subject?t.subject+' — ':'')+String(t.messages[t.messages.length-1].body||'').slice(0,90)}</p>
+   <div className="actions"><button onClick={()=>{setOpenId(t.id);setReply('')}}>فتح المحادثة</button></div></article>)}</section>)}
 
   {modal&&<Modal m={modal} close={()=>setModal(null)}/>}
   {toast&&<div className={'toast'+(toast.bad?' bad':'')}>{toast.text}</div>}
