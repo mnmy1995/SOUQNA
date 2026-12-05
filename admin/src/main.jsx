@@ -7,7 +7,7 @@ import NotifyPanel from'./NotifyPanel.jsx';
 const url=import.meta.env.VITE_SUPABASE_URL,key=import.meta.env.VITE_SUPABASE_ANON_KEY;
 const db=url&&key?createClient(url,key):null;
 
-const TABS=[['home','الرئيسية'],['ads','الإعلانات'],['reports','البلاغات'],['users','المستخدمون'],['support','الدعم'],['notify','الإشعارات']];
+const TABS=[['home','الرئيسية'],['ads','الإعلانات'],['reports','البلاغات'],['users','المستخدمون'],['support','الدعم'],['notify','الإشعارات'],['banners','البانرات']];
 const ST={pending:'قيد المراجعة',active:'منشور',rejected:'مرفوض',hidden:'مخفي',removed:'محذوف',sold:'مباع',draft:'مسودة',
  open:'جديد',reviewing:'قيد المعالجة',resolved:'تمت المعالجة',dismissed:'مهمل',suspended:'موقوف',deleted:'محذوف'};
 const AD_FILTERS=[['pending','قيد المراجعة'],['active','منشورة'],['hidden','مخفية'],['rejected','مرفوضة'],['removed','محذوفة'],['all','الكل']];
@@ -147,6 +147,10 @@ function App(){
     data.forEach(m=>{const k=m.ticket_id||('u'+m.user_id);const t=map[k]||(map[k]={id:k,ticket_id:m.ticket_id,user_id:m.user_id,name:who(pm[m.user_id])||String(m.user_id).slice(0,8),phone:(pm[m.user_id]||{}).phone,subject:(tm[m.ticket_id]||{}).subject,status:(tm[m.ticket_id]||{}).status||'open',messages:[],last:m.sent_at});t.messages.unshift(m)});
     const list=Object.values(map).map(t=>({...t,needsReply:t.status!=='closed'&&!t.messages[t.messages.length-1].from_admin}));
     list.sort((a,b)=>b.last.localeCompare(a.last));setRows(list);
+   }else if(tab==='banners'){
+    const{data,error}=await db.from('home_banners').select('*').order('sort_order',{ascending:true});
+    if(error)throw error;
+    setRows(data||[]);
    }else setRows([]);
   }catch(e){say(e.message,true)}
   setLoading(false);
@@ -186,6 +190,41 @@ function App(){
   askModal({title:'نقاط '+who(u),text:'اكتب عدد النقاط (رقم سالب للخصم)',field:'مثال: 50',required:true,confirm:'تنفيذ',initial:'50',
    onConfirm:v=>{const n=Number(v);if(!n){say('رقم غير صالح',true);return}return rpc('admin_add_points',{p_user:u.id,p_amount:n},'تم تحديث النقاط',()=>load())}});
  }
+ async function uploadBanner(e){
+  const f=e.target.files&&e.target.files[0];e.target.value='';
+  if(!f)return;
+  if(f.size>5*1024*1024){say('حجم الصورة أكبر من 5MB',true);return}
+  const ext=(f.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg';
+  const path=Date.now()+'.'+ext;
+  setLoading(true);
+  const{error:ue}=await db.storage.from('banners').upload(path,f,{contentType:f.type||'image/jpeg'});
+  if(ue){setLoading(false);say(ue.message,true);return}
+  const{data:pu}=db.storage.from('banners').getPublicUrl(path);
+  const next=rows.reduce((m,r)=>Math.max(m,r.sort_order||0),0)+1;
+  const{error}=await db.from('home_banners').insert({image_url:pu.publicUrl,sort_order:next,is_active:true});
+  setLoading(false);
+  if(error){say(error.message,true);return}
+  say('تمت إضافة الصورة');load();
+ }
+ async function toggleBanner(b){
+  const{error}=await db.from('home_banners').update({is_active:!b.is_active}).eq('id',b.id);
+  if(error){say(error.message,true);return}load();
+ }
+ async function moveBanner(b,dir){
+  const i=rows.findIndex(r=>r.id===b.id),o=rows[i+dir];if(!o)return;
+  const a=await db.from('home_banners').update({sort_order:o.sort_order}).eq('id',b.id);
+  const c=await db.from('home_banners').update({sort_order:b.sort_order}).eq('id',o.id);
+  if(a.error||c.error){say((a.error||c.error).message,true);return}load();
+ }
+ function deleteBanner(b){
+  askModal({title:'حذف الصورة',text:'ستختفي من السلايدر بالتطبيق',danger:true,confirm:'حذف',onConfirm:async()=>{
+   const{error}=await db.from('home_banners').delete().eq('id',b.id);
+   if(error){say(error.message,true);return}
+   const p=String(b.image_url).split('/banners/')[1];
+   if(p)await db.storage.from('banners').remove([decodeURIComponent(p)]);
+   say('تم الحذف');load();
+  }});
+ }
  async function sendReply(t){
   const body=reply.trim();if(!body)return;
   const{error}=await db.from('support_messages').insert({ticket_id:t.ticket_id||null,user_id:t.user_id,sender_id:session.user.id,from_admin:true,body});
@@ -213,6 +252,7 @@ function App(){
    const f=rows.filter(u=>(filter==='all'||u.account_status===filter)&&matches(q,[u.display_name,u.id],[u.phone]));
    return{list:f,counts:rows.reduce((c,u)=>(c[u.account_status]=(c[u.account_status]||0)+1,c),{all:rows.length})};
   }
+  if(tab==='banners')return{list:rows,counts:{}};
   if(tab==='support')return{list:rows.filter(t=>matches(q,[t.name],[t.phone])),counts:{}};
   return{list:[],counts:{}};
  },[tab,rows,extra,filter,q]);
@@ -247,6 +287,21 @@ function App(){
   {tab==='support'&&<div className="tools"><input className="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="ابحث بالاسم أو الرقم"/></div>}
   {loading&&<p className="muted">جاري التحميل...</p>}
   {!loading&&tab!=='home'&&tab!=='notify'&&!(tab==='support'&&thread)&&view.list.length===0&&<p className="empty">لا توجد نتائج</p>}
+
+  {tab==='banners'&&<section>
+   <article className="card"><b>صور السلايدر بالصفحة الرئيسية</b>
+    <p className="muted">الحجم المناسب: 1200×500 تقريباً (عرضية)، وأقل من 5MB. تتبدّل تلقائياً كل 4 ثواني.</p>
+    <label className="uploadBtn" style={{display:'inline-block',background:'#087e72',color:'#fff',borderRadius:10,padding:'10px 15px',cursor:'pointer'}}>+ إضافة صورة
+     <input type="file" accept="image/*" onChange={uploadBanner} style={{display:'none'}}/></label></article>
+   {view.list.map((b,i)=><article key={b.id} className="card">
+    <img src={b.image_url} alt="" style={{width:'100%',maxHeight:180,objectFit:'cover',borderRadius:10,opacity:b.is_active?1:.45}}/>
+    <div className="actions">
+     <button className="ghost" disabled={i===0} onClick={()=>moveBanner(b,-1)}>▲ فوق</button>
+     <button className="ghost" disabled={i===view.list.length-1} onClick={()=>moveBanner(b,1)}>▼ تحت</button>
+     <button className="ghost" onClick={()=>toggleBanner(b)}>{b.is_active?'إخفاء':'إظهار'}</button>
+     <button className="danger" onClick={()=>deleteBanner(b)}>حذف</button>
+    </div></article>)}
+  </section>}
 
   {tab==='notify'&&<NotifyPanel db={db} setMsg={t=>t&&say(t)}/>}
 
