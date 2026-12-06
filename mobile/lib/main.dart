@@ -5828,6 +5828,9 @@ class _DonateSheetState extends State<DonateSheet> {
 const String kTopUpWhatsApp = '9647718561697';
 const String kTopUpWhatsAppDisplay = '07718561697';
 
+/// باقات الشحن (بالنقاط) — نفس باقات الترويج. السعر يُحسب من kPointValueIQD.
+const List<int> kTopUpPoints = [20, 50, 100, 350, 1500];
+
 /// نافذة شحن النقاط: قائمة أسعار ثم فتح واتساب مع رسالة جاهزة.
 class TopUpSheet extends StatefulWidget {
   const TopUpSheet({super.key});
@@ -5840,59 +5843,75 @@ class _TopUpSheetState extends State<TopUpSheet> {
   int? selected;
 
   Future<void> openWhatsApp() async {
-    final amount = selected;
-    final msg = amount == null
+    final pts = selected;
+    final msg = pts == null
         ? 'مرحباً، أريد شحن نقاط في تطبيق سوقنا.'
-        : 'مرحباً، أريد شحن ${fmtNum(amount ~/ kPointValueIQD)} نقطة '
-            '(${fmtNum(amount)} دينار) في تطبيق سوقنا.';
+        : 'مرحباً، أريد شحن ${fmtNum(pts)} نقطة '
+            '(${fmtNum(pts * kPointValueIQD)} دينار) في تطبيق سوقنا.';
     final uri = Uri.parse(
         'https://wa.me/$kTopUpWhatsApp?text=${Uri.encodeComponent(msg)}');
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok && mounted) snack(context, 'تعذر فتح واتساب');
   }
 
-  Widget priceRow(int iqd, String words) {
-    final isSel = selected == iqd;
+  Widget priceRow(int points) {
+    final isSel = selected == points;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: isSel ? const Color(0xFFE0E7FF) : const Color(0xFFF5F3FF),
+      child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => setState(() => selected = iqd),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                  color: isSel ? primary : Colors.transparent, width: 1.5),
+        onTap: () => setState(() => selected = points),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            color: isSel ? primarySoft : Colors.white,
+            border: Border.all(
+              color: isSel ? primary : Colors.black12,
+              width: isSel ? 2 : 1,
             ),
-            child: Row(
-              children: [
-                Icon(
-                    isSel
-                        ? Icons.radio_button_checked_rounded
-                        : Icons.radio_button_off_rounded,
-                    color: primary,
-                    size: 20),
-                const SizedBox(width: 10),
-                mat.Text(fmtNum(iqd ~/ kPointValueIQD),
-                    style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w900,
-                        color: primary)),
-                const SizedBox(width: 5),
-                const Text('نقطة',
-                    style: TextStyle(color: Colors.black54)),
-                const Spacer(),
-                mat.Text(fmtNum(iqd),
-                    style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.w800)),
-                const SizedBox(width: 5),
-                const Text('دينار', style: TextStyle(color: Colors.black54)),
-              ],
-            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                isSel
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+                color: primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        mat.Text(
+                          fmtNum(points),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            color: priceColor,
+                            fontSize: 17,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Text('نقطة',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    mat.Text(
+                      pointsPriceText(points),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -5934,8 +5953,13 @@ class _TopUpSheetState extends State<TopUpSheet> {
               const Text('أسعار النقاط',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
-              for (final e in kTopUpAmounts.entries) priceRow(e.key, e.value),
-              const SizedBox(height: 6),
+              for (final pts in kTopUpPoints) priceRow(pts),
+              const SizedBox(height: 2),
+              mat.Text(
+                'كل نقطة = ${fmtNum(kPointValueIQD)} دينار عراقي',
+                style: const TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 height: 52,
