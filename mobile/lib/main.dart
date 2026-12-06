@@ -42,6 +42,107 @@ String pointsPriceText(int points) {
   return '${NumberFormat('#,###').format(iqd)} دينار  •  ≈ \$$usdTxt';
 }
 
+/// مستوى التاجر: 0 عادي، 1 تاجر (باقة 350)، 2 تاجر VIP (باقة 1500).
+const int kMerchantTier1Points = 350;
+const int kMerchantTier2Points = 1500;
+
+int merchantTierForPoints(int pts) => pts >= kMerchantTier2Points
+    ? 2
+    : (pts >= kMerchantTier1Points ? 1 : 0);
+
+int merchantTierOf(Map<String, dynamic> p) {
+  final t = p['merchant_tier'];
+  return t is num ? t.toInt() : 0;
+}
+
+/// لون اسم تاجر الـ VIP (الباقي بلونه الطبيعي).
+Color? merchantNameColor(int tier) =>
+    tier >= 2 ? const Color(0xFFB45309) : null;
+
+/// إطار الصورة: ذهبي للتاجر، ملكي بتاج للـ VIP.
+Widget withMerchantFrame(int tier, Widget avatar,
+    {double ring = 3, double crownSize = 18}) {
+  if (tier <= 0) return avatar;
+  final vip = tier >= 2;
+  final colors = vip
+      ? const [
+          Color(0xFFFFD700),
+          Color(0xFFFF4FA3),
+          Color(0xFF8B5CF6),
+          Color(0xFFFFD700),
+        ]
+      : const [Color(0xFFFFD54F), Color(0xFFFF9800), Color(0xFFFFD54F)];
+  final framed = Container(
+    padding: EdgeInsets.all(ring),
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: SweepGradient(colors: colors),
+      boxShadow: [
+        BoxShadow(
+          color: vip ? const Color(0x66FF4FA3) : const Color(0x66FF9800),
+          blurRadius: 12,
+        ),
+      ],
+    ),
+    child: avatar,
+  );
+  if (!vip) return framed;
+  return Stack(
+    clipBehavior: Clip.none,
+    alignment: Alignment.center,
+    children: [
+      framed,
+      Positioned(
+        top: -crownSize * 0.75,
+        child: Icon(Icons.workspace_premium_rounded,
+            color: const Color(0xFFFFB300), size: crownSize),
+      ),
+    ],
+  );
+}
+
+/// شارة "تاجر" / "تاجر VIP".
+class MerchantBadge extends StatelessWidget {
+  const MerchantBadge(this.tier, {super.key, this.small = false});
+  final int tier;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    if (tier <= 0) return const SizedBox.shrink();
+    final vip = tier >= 2;
+    final fs = small ? 10.5 : 12.0;
+    final ic = small ? 12.0 : 14.0;
+    return Container(
+      padding: EdgeInsets.symmetric(
+          horizontal: small ? 7 : 9, vertical: small ? 2 : 3),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          colors: vip
+              ? const [Color(0xFF8B5CF6), Color(0xFFEC4899)]
+              : const [Color(0xFFFFB300), Color(0xFFFF6A00)],
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(vip ? Icons.workspace_premium_rounded : Icons.storefront_rounded,
+              color: Colors.white, size: ic),
+          const SizedBox(width: 4),
+          Text(vip ? 'تاجر VIP' : 'تاجر',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: fs)),
+          const SizedBox(width: 3),
+          Icon(Icons.verified_rounded, color: Colors.white, size: ic),
+        ],
+      ),
+    );
+  }
+}
+
 typedef Json = Map<String, dynamic>;
 
 Future<void> main() async {
@@ -359,6 +460,18 @@ const Map<String, String> _en = {
   'ادعم سوقنا': 'Support Souqna',
   'شحن المحفظة': 'Top up wallet',
   'شحن النقاط': 'Top up points',
+  'تاجر': 'Merchant',
+  'باقة 350 نقطة': '350-point package',
+  'باقة 1,500 نقطة': '1,500-point package',
+  'إطار ذهبي حول صورة حسابك': 'Golden frame around your profile photo',
+  'شارة "تاجر" موثّقة بجنب اسمك': 'Verified "Merchant" badge next to your name',
+  'الشارة والإطار يظهرون بصفحة إعلاناتك وبالمحادثات': 'Badge and frame show on your ads and in chats',
+  'كل مميزات التاجر': 'All merchant perks',
+  'إطار ملكي متدرّج مع تاج فوق صورتك': 'Royal gradient frame with a crown above your photo',
+  'شارة "تاجر VIP" مميزة': 'Special "VIP Merchant" badge',
+  'اسمك بلون ذهبي مميز': 'Your name in a special gold color',
+  'تاجر VIP': 'VIP Merchant',
+  'مميزات التاجر': 'Merchant perks',
   'أسعار النقاط': 'Points prices',
   'اطلب الشحن عبر واتساب': 'Order via WhatsApp',
   'ابحث في قسم': 'Search in',
@@ -1009,6 +1122,21 @@ class Repo {
         .signInWithPassword(email: phoneEmail(digits), password: password);
   }
 
+  /// مستوى التاجر لمستخدم (0 إذا ما موجود أو الميزة مو مفعّلة بعد بالسيرفر).
+  static Future<int> merchantTier(String id) async {
+    if (kSkipLogin) return 0;
+    try {
+      final r = await supabase
+          .from('public_merchants')
+          .select('merchant_tier')
+          .eq('id', id)
+          .maybeSingle();
+      return r == null ? 0 : (r['merchant_tier'] as num).toInt();
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// اسم وصورة البائع (عرض عام بدون رقم الهاتف).
   static Future<Json> seller(String id) async {
     if (kSkipLogin) return {};
@@ -1023,6 +1151,7 @@ class Repo {
       if (path is String && path.isNotEmpty) {
         out['avatar_url'] = supabase.storage.from('avatars').getPublicUrl(path);
       }
+      out['merchant_tier'] = await merchantTier(id);
       return out;
     } catch (_) {
       return {};
@@ -1555,6 +1684,7 @@ class Repo {
           supabase.storage.from('avatars').getPublicUrl(path);
     }
     out['phone'] = out['phone'] ?? u.phone ?? '';
+    out['merchant_tier'] = await merchantTier(u.id);
     return out;
   }
 
@@ -3439,6 +3569,7 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
             title: '${ad['title']}',
             name: '${sellerInfo['display_name'] ?? ''}'.trim(),
             avatarUrl: sellerInfo['avatar_url'] as String?,
+            tier: merchantTierOf(sellerInfo),
           ),
         ),
       );
@@ -3624,22 +3755,42 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
                 ],
                 Row(
                   children: [
-                    CircleAvatar(
-                      backgroundColor: primarySoft,
-                      backgroundImage: avatarProviderOf(sellerInfo),
-                      child: avatarProviderOf(sellerInfo) == null
-                          ? const Icon(Icons.person_outline, color: primary)
-                          : null,
+                    withMerchantFrame(
+                      merchantTierOf(sellerInfo),
+                      CircleAvatar(
+                        backgroundColor: primarySoft,
+                        backgroundImage: avatarProviderOf(sellerInfo),
+                        child: avatarProviderOf(sellerInfo) == null
+                            ? const Icon(Icons.person_outline, color: primary)
+                            : null,
+                      ),
+                      ring: 2.5,
+                      crownSize: 15,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        '${ad['seller_id']}' == Repo.myId
-                            ? 'أنت صاحب هذا الإعلان'
-                            : ('${sellerInfo['display_name'] ?? ''}'.trim().isEmpty
-                                ? 'البائع'
-                                : '${sellerInfo['display_name']}'),
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${ad['seller_id']}' == Repo.myId
+                                ? 'أنت صاحب هذا الإعلان'
+                                : ('${sellerInfo['display_name'] ?? ''}'.trim().isEmpty
+                                    ? 'البائع'
+                                    : '${sellerInfo['display_name']}'),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: merchantNameColor(
+                                  merchantTierOf(sellerInfo)),
+                            ),
+                          ),
+                          if (merchantTierOf(sellerInfo) > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: MerchantBadge(merchantTierOf(sellerInfo),
+                                  small: true),
+                            ),
+                        ],
                       ),
                     ),
                     const Icon(Icons.verified_user_outlined, color: primary),
@@ -4087,7 +4238,9 @@ class ChatScreen extends StatefulWidget {
     required this.title,
     this.name = '',
     this.avatarUrl,
+    this.tier = 0,
   });
+  final int tier;
   final String convId;
   final String title; // عنوان الإعلان
   final String name; // اسم الطرف الآخر
@@ -4148,16 +4301,21 @@ class _ChatScreenState extends State<ChatScreen> {
         titleSpacing: 0,
         title: Row(
           children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: primarySoft,
-              backgroundImage: (widget.avatarUrl != null &&
-                      widget.avatarUrl!.isNotEmpty)
-                  ? NetworkImage(widget.avatarUrl!)
-                  : null,
-              child: (widget.avatarUrl == null || widget.avatarUrl!.isEmpty)
-                  ? const Icon(Icons.person_outline, color: primary, size: 20)
-                  : null,
+            withMerchantFrame(
+              widget.tier,
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: primarySoft,
+                backgroundImage: (widget.avatarUrl != null &&
+                        widget.avatarUrl!.isNotEmpty)
+                    ? NetworkImage(widget.avatarUrl!)
+                    : null,
+                child: (widget.avatarUrl == null || widget.avatarUrl!.isEmpty)
+                    ? const Icon(Icons.person_outline, color: primary, size: 20)
+                    : null,
+              ),
+              ring: 2,
+              crownSize: 13,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -4858,6 +5016,7 @@ class ProfileHeader extends StatelessWidget {
       final p = snap.data ?? <String, dynamic>{};
       final name = '${p['display_name'] ?? ''}'.trim();
       final img = avatarProviderOf(p);
+      final tier = merchantTierOf(p);
       return Padding(
         padding: EdgeInsets.fromLTRB(
           16,
@@ -4872,7 +5031,7 @@ class ProfileHeader extends StatelessWidget {
             else ...[
             GestureDetector(
               onTap: onAvatarTap,
-              child: Container(
+              child: withMerchantFrame(tier, Container(
                 width: 58,
                 height: 58,
                 decoration: BoxDecoration(
@@ -4898,7 +5057,7 @@ class ProfileHeader extends StatelessWidget {
                     ? const Icon(Icons.person_rounded,
                         color: Colors.white, size: 30)
                     : null,
-              ),
+              )),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -4910,14 +5069,25 @@ class ProfileHeader extends StatelessWidget {
                     'أهلاً بك',
                     style: TextStyle(fontSize: 13, color: Colors.black54),
                   ),
-                  Text(
-                    name.isEmpty ? 'مستخدم سوقنا' : name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          name.isEmpty ? 'مستخدم سوقنا' : name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: merchantNameColor(tier),
+                          ),
+                        ),
+                      ),
+                      if (tier > 0) ...[
+                        const SizedBox(width: 6),
+                        MerchantBadge(tier, small: true),
+                      ],
+                    ],
                   ),
                 ],
               ),
@@ -4989,7 +5159,7 @@ class AvatarCircle extends StatelessWidget {
     final img = avatarProviderOf(profile);
     return GestureDetector(
       onTap: onTap,
-      child: SizedBox(
+      child: withMerchantFrame(merchantTierOf(profile), SizedBox(
         width: size,
         height: size,
         child: Stack(
@@ -5047,7 +5217,7 @@ class AvatarCircle extends StatelessWidget {
               ),
           ],
         ),
-      ),
+      ), crownSize: 26, ring: 4),
     );
   }
 }
@@ -5898,6 +6068,11 @@ class _TopUpSheetState extends State<TopUpSheet> {
                         const SizedBox(width: 4),
                         const Text('نقطة',
                             style: TextStyle(fontWeight: FontWeight.bold)),
+                        if (merchantTierForPoints(points) > 0) ...[
+                          const SizedBox(width: 8),
+                          MerchantBadge(merchantTierForPoints(points),
+                              small: true),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 2),
@@ -5917,6 +6092,73 @@ class _TopUpSheetState extends State<TopUpSheet> {
       ),
     );
   }
+
+
+  Widget perkLine(String text) => Padding(
+        padding: const EdgeInsets.only(top: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.check_circle_rounded,
+                size: 17, color: Color(0xFF16A34A)),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(text,
+                  style: const TextStyle(fontSize: 13, height: 1.35)),
+            ),
+          ],
+        ),
+      );
+
+  Widget perkBox(int tier, String title, List<String> perks) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          color: tier >= 2 ? const Color(0xFFF5F0FF) : const Color(0xFFFFF7E6),
+          border: Border.all(
+            color: tier >= 2 ? const Color(0xFFC4B5FD) : const Color(0xFFFFD08A),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                MerchantBadge(tier),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(title,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 13.5)),
+                ),
+              ],
+            ),
+            for (final t in perks) perkLine(t),
+          ],
+        ),
+      );
+
+  Widget perksSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('مميزات التاجر',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          perkBox(1, 'باقة 350 نقطة', const [
+            'إطار ذهبي حول صورة حسابك',
+            'شارة "تاجر" موثّقة بجنب اسمك',
+            'الشارة والإطار يظهرون بصفحة إعلاناتك وبالمحادثات',
+          ]),
+          perkBox(2, 'باقة 1,500 نقطة', const [
+            'كل مميزات التاجر',
+            'إطار ملكي متدرّج مع تاج فوق صورتك',
+            'شارة "تاجر VIP" مميزة',
+            'اسمك بلون ذهبي مميز',
+          ]),
+        ],
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -5954,6 +6196,8 @@ class _TopUpSheetState extends State<TopUpSheet> {
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
               for (final pts in kTopUpPoints) priceRow(pts),
+              const SizedBox(height: 4),
+              perksSection(),
               const SizedBox(height: 2),
               mat.Text(
                 'كل نقطة = ${fmtNum(kPointValueIQD)} دينار عراقي',
