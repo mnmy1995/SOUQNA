@@ -5693,6 +5693,24 @@ class _DonateSheetState extends State<DonateSheet> {
     }
   }
 
+  Widget chip(String label, VoidCallback onTap) => ActionChip(
+        label: mat.Text(label),
+        onPressed: onTap,
+        backgroundColor: primarySoft,
+        side: BorderSide.none,
+      );
+
+  InputDecoration deco(String label, {String? suffix}) => InputDecoration(
+        labelText: tt(context, label),
+        suffixText: suffix == null ? null : tt(context, suffix),
+        filled: true,
+        fillColor: const Color(0xFFF6F5FB),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
+        ),
+      );
+
   Widget pointsForm() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
