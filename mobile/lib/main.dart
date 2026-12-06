@@ -1180,6 +1180,22 @@ class Repo {
     }
   }
 
+  /// رقم واتساب الشحن من لوحة التحكم (جدول app_settings). يرجع null إذا مو متوفر.
+  static Future<String?> topupWhatsApp() async {
+    if (kSkipLogin) return null;
+    try {
+      final r = await supabase
+          .from('app_settings')
+          .select('value')
+          .eq('key', 'topup_whatsapp')
+          .maybeSingle();
+      final v = (r?['value'] ?? '').toString().trim();
+      return v.isEmpty ? null : v;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// مستوى التاجر لمستخدم (0 إذا ما موجود أو الميزة مو مفعّلة بعد بالسيرفر).
   static Future<int> merchantTier(String id) async {
     if (kSkipLogin) return 0;
@@ -5553,13 +5569,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 tile(
                   Icons.info_outline,
                   'عن سوقنا',
-                  () => showAboutDialog(
-                    context: context,
-                    applicationName: tt(context, 'سوقنا'),
-                    applicationVersion: '1.0.0',
-                    applicationIcon:
-                        const Icon(Icons.storefront, color: primary, size: 40),
-                    children: const [Text('بيع واشتري بالقرب منك')],
+                  () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const AboutScreen()),
                   ),
                 ),
               ],
@@ -6068,11 +6080,25 @@ class TopUpSheet extends StatefulWidget {
 class _TopUpSheetState extends State<TopUpSheet> {
   List<Json>? packages;
   int? selected; // فهرس الباقة المختارة
+  String waIntl = kTopUpWhatsApp; // الرقم الدولي (يتحدث من السيرفر)
+  String waDisplay = kTopUpWhatsAppDisplay;
 
   @override
   void initState() {
     super.initState();
     loadPackages();
+    loadWhatsApp();
+  }
+
+  Future<void> loadWhatsApp() async {
+    final raw = await Repo.topupWhatsApp();
+    if (raw == null) return;
+    final intl = Repo.normalizePhone(raw);
+    if (intl == null || !mounted) return;
+    setState(() {
+      waIntl = intl;
+      waDisplay = intl.startsWith('964') ? '0${intl.substring(3)}' : '+$intl';
+    });
   }
 
   Future<void> loadPackages() async {
@@ -6099,7 +6125,7 @@ class _TopUpSheetState extends State<TopUpSheet> {
       }
     }
     final uri = Uri.parse(
-        'https://wa.me/$kTopUpWhatsApp?text=${Uri.encodeComponent(msg)}');
+        'https://wa.me/$waIntl?text=${Uri.encodeComponent(msg)}');
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok && mounted) snack(context, 'تعذر فتح واتساب');
   }
@@ -6341,7 +6367,7 @@ class _TopUpSheetState extends State<TopUpSheet> {
               ),
               const SizedBox(height: 8),
               Center(
-                child: mat.Text(kTopUpWhatsAppDisplay,
+                child: mat.Text(waDisplay,
                     textDirection: TextDirection.ltr,
                     style: const TextStyle(color: Colors.black45, fontSize: 12)),
               ),
@@ -7938,6 +7964,131 @@ const String kPrivacyText = r'''سياسة الخصوصية – تطبيق سو�
 باستخدامك تطبيق سوقنا عراقي، فإنك تقر باطلاعك على سياسة الخصوصية هذه.''';
 
 /// شاشة نص قانوني: السطر الأول عنوان، "N. عنوان" عنوان قسم، "- " نقطة.
+// ───────────────────────── عن سوقنا ─────────────────────────
+
+class AboutScreen extends StatelessWidget {
+  const AboutScreen({super.key});
+
+  Widget feature(IconData icon, String title, String sub) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: primarySoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: primary, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  Text(sub,
+                      style: const TextStyle(
+                          fontSize: 13, color: Colors.black54, height: 1.5)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(title: Text('عن سوقنا')),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 24, 18, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 84,
+                        height: 84,
+                        decoration: BoxDecoration(
+                          color: primarySoft,
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        child: const Icon(Icons.storefront,
+                            color: primary, size: 46),
+                      ),
+                      const SizedBox(height: 12),
+                      Text('سوقنا',
+                          style: const TextStyle(
+                              fontSize: 26, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 4),
+                      Text('بيع واشتري بالقرب منك',
+                          style: const TextStyle(
+                              fontSize: 14, color: Colors.black54)),
+                      const SizedBox(height: 6),
+                      mat.Text('1.0.0',
+                          textDirection: TextDirection.ltr,
+                          style: const TextStyle(
+                              fontSize: 12.5, color: Colors.black45)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+                Text(
+                  'سوقنا تطبيق عراقي للإعلانات المبوّبة، يربط البائع بالمشتري '
+                  'القريب منه بسهولة وبدون تعقيد. انشر إعلانك بدقائق، '
+                  'وتواصل مباشرة مع الطرف الثاني عبر المحادثة داخل التطبيق.',
+                  style: const TextStyle(fontSize: 14.5, height: 1.8),
+                ),
+                const SizedBox(height: 20),
+                Text('شنو تلكى بسوقنا',
+                    style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: primary)),
+                const SizedBox(height: 12),
+                feature(Icons.sell_outlined, 'انشر إعلانك بسهولة',
+                    'سيارات، عقارات، موبايلات، أثاث وملابس بصور وتفاصيل واضحة.'),
+                feature(Icons.location_on_outlined, 'قريب منك',
+                    'تصفّح الإعلانات حسب منطقتك وابحث بسرعة عن اللي تحتاجه.'),
+                feature(Icons.chat_bubble_outline, 'محادثة مباشرة',
+                    'تواصل مع البائع أو المشتري من داخل التطبيق.'),
+                feature(Icons.campaign_outlined, 'ترويج الإعلان',
+                    'ارفع إعلانك للمقدمة بنقاط المحفظة ليوصل لناس أكثر.'),
+                feature(Icons.support_agent, 'دعم فني',
+                    'عن طريق تذاكر الدعم نرد عليك ونحل مشكلتك.'),
+                const SizedBox(height: 10),
+                Center(
+                  child: TextButton(
+                    onPressed: () => showLicensePage(
+                      context: context,
+                      applicationName: 'سوقنا',
+                      applicationVersion: '1.0.0',
+                    ),
+                    child: Text('تراخيص المكتبات المفتوحة',
+                        style: const TextStyle(
+                            fontSize: 12.5, color: Colors.black45)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class LegalScreen extends StatelessWidget {
   final String title;
   final String text;
