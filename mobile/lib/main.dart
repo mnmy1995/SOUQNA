@@ -2202,76 +2202,166 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
     }
   }
 
+  InputDecoration deco(String label, IconData icon, {Widget? suffix}) {
+    OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: c, width: w),
+        );
+    return InputDecoration(
+      labelText: label,
+      counterText: '',
+      prefixIcon: Icon(icon, color: primary),
+      suffixIcon: suffix,
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      border: border(Colors.black12),
+      enabledBorder: border(Colors.black12),
+      focusedBorder: border(primary, 2),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: Navigator.of(context).canPop() ? AppBar() : null,
     body: SafeArea(
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.storefront, size: 76, color: primary),
-              const SizedBox(height: 12),
+              Container(
+                width: 104,
+                height: 104,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(28),
+                  boxShadow: [
+                    BoxShadow(
+                      color: primary.withOpacity(0.25),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(28),
+                  child: Image.asset('assets/app_icon.png', fit: BoxFit.cover),
+                ),
+              ),
+              const SizedBox(height: 14),
               const Text(
                 'سوقنا',
-                style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
+                style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900),
               ),
-              const Text('بيع واشتري بالقرب منك'),
-              const SizedBox(height: 28),
-              if (registerMode) ...[
-                TextField(
-                  controller: fullName,
-                  textInputAction: TextInputAction.next,
-                  maxLength: 30,
-                  decoration: const InputDecoration(
-                    labelText: 'الاسم واللقب',
-                    counterText: '',
-                    prefixIcon: Icon(Icons.person_outline),
-                    border: OutlineInputBorder(),
-                  ),
+              const SizedBox(height: 2),
+              const Text(
+                'بيع واشتري بالقرب منك',
+                style: TextStyle(color: Colors.black54, fontSize: 14),
+              ),
+              const SizedBox(height: 24),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.72),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: primary.withOpacity(0.08),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-              ],
-              TextField(
-                controller: phone,
-                keyboardType: TextInputType.phone,
-                textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(
-                  labelText: 'رقم الهاتف',
-                  prefixIcon: Icon(Icons.phone_outlined),
-                  border: OutlineInputBorder(),
+                child: Column(
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        registerMode ? 'إنشاء حساب جديد' : 'تسجيل الدخول',
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (registerMode) ...[
+                      TextField(
+                        controller: fullName,
+                        textInputAction: TextInputAction.next,
+                        maxLength: 30,
+                        decoration: deco('الاسم واللقب', Icons.person_outline),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    TextField(
+                      controller: phone,
+                      keyboardType: TextInputType.phone,
+                      textDirection: TextDirection.ltr,
+                      decoration: deco('رقم الهاتف', Icons.phone_outlined),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: pass,
+                      obscureText: hide,
+                      onSubmitted: (_) => busy ? null : submit(),
+                      decoration: deco(
+                        'كلمة المرور',
+                        Icons.lock_outline,
+                        suffix: IconButton(
+                          icon: Icon(
+                            hide ? Icons.visibility_off : Icons.visibility,
+                            color: Colors.black45,
+                          ),
+                          onPressed: () => setState(() => hide = !hide),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Opacity(
+                      opacity: busy ? 0.7 : 1,
+                      child: Container(
+                        width: double.infinity,
+                        height: 54,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          gradient: const LinearGradient(
+                            colors: [primary, primaryDark],
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: primary.withOpacity(0.35),
+                              blurRadius: 14,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: busy ? null : submit,
+                            child: Center(
+                              child: Text(
+                                busy
+                                    ? 'يرجى الانتظار...'
+                                    : (registerMode
+                                        ? 'إنشاء حساب'
+                                        : 'تسجيل الدخول'),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: pass,
-                obscureText: hide,
-                onSubmitted: (_) => busy ? null : submit(),
-                decoration: InputDecoration(
-                  labelText: 'كلمة المرور',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  border: const OutlineInputBorder(),
-                  suffixIcon: IconButton(
-                    icon: Icon(hide ? Icons.visibility_off : Icons.visibility),
-                    onPressed: () => setState(() => hide = !hide),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: FilledButton(
-                  onPressed: busy ? null : submit,
-                  child: Text(
-                    busy
-                        ? 'يرجى الانتظار...'
-                        : (registerMode ? 'إنشاء حساب' : 'تسجيل الدخول'),
-                  ),
-                ),
-              ),
+              const SizedBox(height: 10),
               TextButton(
                 onPressed: busy
                     ? null
@@ -2280,6 +2370,10 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                   registerMode
                       ? 'عندي حساب؟ سجّل دخول'
                       : 'مستخدم جديد؟ أنشئ حساب',
+                  style: const TextStyle(
+                      color: primary,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14.5),
                 ),
               ),
             ],
@@ -8017,15 +8111,10 @@ class AboutScreen extends StatelessWidget {
                 Center(
                   child: Column(
                     children: [
-                      Container(
-                        width: 84,
-                        height: 84,
-                        decoration: BoxDecoration(
-                          color: primarySoft,
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: const Icon(Icons.storefront,
-                            color: primary, size: 46),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: Image.asset('assets/app_icon.png',
+                            width: 84, height: 84, fit: BoxFit.cover),
                       ),
                       const SizedBox(height: 12),
                       Text('سوقنا',

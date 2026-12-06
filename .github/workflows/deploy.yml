@@ -28,6 +28,8 @@ jobs:
         working-directory: mobile
         run: |
           flutter create . --platforms=web --project-name souqna
+          cp ../branding/favicon.png web/favicon.png
+          cp ../branding/Icon-*.png web/icons/
           flutter pub get
           flutter build web --release --base-href /SOUQNA/ \
             --dart-define=SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL }} \
