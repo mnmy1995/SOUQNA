@@ -1172,8 +1172,8 @@ class Repo {
           .from('topup_packages')
           .select('id,points,price_iqd,merchant_tier,duration_days')
           .eq('is_active', true)
-          .order('sort_order')
-          .order('points');
+          .order('sort_order', ascending: true)
+          .order('points', ascending: true);
       return List<Json>.from(rows);
     } catch (_) {
       return List<Json>.from(defaultTopupPackages);
