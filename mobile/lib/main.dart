@@ -33,8 +33,10 @@ const int kPointValueIQD = 100;
 const int kUsdRateIQD = 1500;
 
 /// يرجع نص السعر لعدد من النقاط: "35,000 دينار • ≈ \$23".
-String pointsPriceText(int points) {
-  final iqd = points * kPointValueIQD;
+String pointsPriceText(int points) => iqdPriceText(points * kPointValueIQD);
+
+/// نص السعر لمبلغ بالدينار: "35,000 دينار • ≈ $23.3".
+String iqdPriceText(int iqd) {
   final usd = iqd / kUsdRateIQD;
   final usdTxt = usd == usd.roundToDouble()
       ? usd.toStringAsFixed(0)
@@ -99,6 +101,23 @@ Widget withMerchantFrame(int tier, Widget avatar,
       ),
     ],
   );
+}
+
+/// مدة المميزات بالعربي (30 → شهر كامل، 180 → 6 أشهر ...).
+String merchantDaysText(int? days) {
+  if (days == null || days <= 0) return 'بدون انتهاء';
+  if (days == 1) return 'يوم واحد';
+  if (days % 365 == 0) {
+    final y = days ~/ 365;
+    return y == 1 ? 'سنة كاملة' : (y == 2 ? 'سنتين' : '$y سنوات');
+  }
+  if (days % 30 == 0) {
+    final m = days ~/ 30;
+    if (m == 1) return 'شهر كامل';
+    if (m == 2) return 'شهرين';
+    return m <= 10 ? '$m أشهر' : '$m شهراً';
+  }
+  return '$days يوم';
 }
 
 /// شارة "تاجر" / "تاجر VIP".
@@ -1120,6 +1139,45 @@ class Repo {
   static Future<void> signInWithPhone(String digits, String password) async {
     await supabase.auth
         .signInWithPassword(email: phoneEmail(digits), password: password);
+  }
+
+  /// باقات الشحن الافتراضية (تُستخدم إذا تعذر الاتصال أو الجدول مو موجود).
+  static const defaultTopupPackages = <Map<String, dynamic>>[
+    {'id': 1, 'points': 20, 'price_iqd': 2000, 'merchant_tier': 0},
+    {'id': 2, 'points': 50, 'price_iqd': 5000, 'merchant_tier': 0},
+    {'id': 3, 'points': 100, 'price_iqd': 10000, 'merchant_tier': 0},
+    {
+      'id': 4,
+      'points': 350,
+      'price_iqd': 35000,
+      'merchant_tier': 1,
+      'duration_days': 30
+    },
+    {
+      'id': 5,
+      'points': 1500,
+      'price_iqd': 150000,
+      'merchant_tier': 2,
+      'duration_days': 180
+    },
+  ];
+
+  /// باقات شحن النقاط من السيرفر (تتعدل من لوحة الإدارة).
+  static Future<List<Json>> topupPackages() async {
+    if (kSkipLogin) {
+      return List<Json>.from(defaultTopupPackages);
+    }
+    try {
+      final rows = await supabase
+          .from('topup_packages')
+          .select('id,points,price_iqd,merchant_tier,duration_days')
+          .eq('is_active', true)
+          .order('sort_order')
+          .order('points');
+      return List<Json>.from(rows);
+    } catch (_) {
+      return List<Json>.from(defaultTopupPackages);
+    }
   }
 
   /// مستوى التاجر لمستخدم (0 إذا ما موجود أو الميزة مو مفعّلة بعد بالسيرفر).
@@ -5998,10 +6056,8 @@ class _DonateSheetState extends State<DonateSheet> {
 const String kTopUpWhatsApp = '9647718561697';
 const String kTopUpWhatsAppDisplay = '07718561697';
 
-/// باقات الشحن (بالنقاط) — نفس باقات الترويج. السعر يُحسب من kPointValueIQD.
-const List<int> kTopUpPoints = [20, 50, 100, 350, 1500];
 
-/// نافذة شحن النقاط: قائمة أسعار ثم فتح واتساب مع رسالة جاهزة.
+/// نافذة شحن النقاط: باقات من السيرفر ثم فتح واتساب مع رسالة جاهزة.
 class TopUpSheet extends StatefulWidget {
   const TopUpSheet({super.key});
 
@@ -6010,27 +6066,53 @@ class TopUpSheet extends StatefulWidget {
 }
 
 class _TopUpSheetState extends State<TopUpSheet> {
-  int? selected;
+  List<Json>? packages;
+  int? selected; // فهرس الباقة المختارة
+
+  @override
+  void initState() {
+    super.initState();
+    loadPackages();
+  }
+
+  Future<void> loadPackages() async {
+    final l = await Repo.topupPackages();
+    if (mounted) setState(() => packages = l);
+  }
+
+  int num0(Json p, String k) => p[k] is num ? (p[k] as num).toInt() : 0;
 
   Future<void> openWhatsApp() async {
-    final pts = selected;
-    final msg = pts == null
-        ? 'مرحباً، أريد شحن نقاط في تطبيق سوقنا.'
-        : 'مرحباً، أريد شحن ${fmtNum(pts)} نقطة '
-            '(${fmtNum(pts * kPointValueIQD)} دينار) في تطبيق سوقنا.';
+    final list = packages ?? const <Json>[];
+    final i = selected;
+    final Json? pk = (i != null && i < list.length) ? list[i] : null;
+    String msg;
+    if (pk == null) {
+      msg = 'مرحباً، أريد شحن نقاط في تطبيق سوقنا.';
+    } else {
+      final tier = num0(pk, 'merchant_tier');
+      msg = 'مرحباً، أريد شحن ${fmtNum(num0(pk, 'points'))} نقطة '
+          '(${fmtNum(num0(pk, 'price_iqd'))} دينار) في تطبيق سوقنا.';
+      if (tier > 0) {
+        msg += ' مع مميزات ${tier >= 2 ? 'تاجر VIP' : 'تاجر'} '
+            'لمدة ${merchantDaysText(pk['duration_days'] as int?)}.';
+      }
+    }
     final uri = Uri.parse(
         'https://wa.me/$kTopUpWhatsApp?text=${Uri.encodeComponent(msg)}');
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok && mounted) snack(context, 'تعذر فتح واتساب');
   }
 
-  Widget priceRow(int points) {
-    final isSel = selected == points;
+  Widget packageRow(Json pk, int index) {
+    final isSel = selected == index;
+    final points = num0(pk, 'points');
+    final tier = num0(pk, 'merchant_tier');
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () => setState(() => selected = points),
+        onTap: () => setState(() => selected = index),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           decoration: BoxDecoration(
@@ -6044,9 +6126,7 @@ class _TopUpSheetState extends State<TopUpSheet> {
           child: Row(
             children: [
               Icon(
-                isSel
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
+                isSel ? Icons.radio_button_checked : Icons.radio_button_off,
                 color: primary,
               ),
               const SizedBox(width: 10),
@@ -6054,8 +6134,9 @@ class _TopUpSheetState extends State<TopUpSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
                       children: [
                         mat.Text(
                           fmtNum(points),
@@ -6065,24 +6146,30 @@ class _TopUpSheetState extends State<TopUpSheet> {
                             fontSize: 17,
                           ),
                         ),
-                        const SizedBox(width: 4),
                         const Text('نقطة',
                             style: TextStyle(fontWeight: FontWeight.bold)),
-                        if (merchantTierForPoints(points) > 0) ...[
-                          const SizedBox(width: 8),
-                          MerchantBadge(merchantTierForPoints(points),
-                              small: true),
-                        ],
+                        if (tier > 0) MerchantBadge(tier, small: true),
                       ],
                     ),
                     const SizedBox(height: 2),
                     mat.Text(
-                      pointsPriceText(points),
+                      iqdPriceText(num0(pk, 'price_iqd')),
                       style: const TextStyle(
                         fontSize: 12,
                         color: Colors.black54,
                       ),
                     ),
+                    if (tier > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          'مميزات التاجر لمدة ${merchantDaysText(pk['duration_days'] as int?)}',
+                          style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFFB45309),
+                              fontWeight: FontWeight.w700),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -6092,7 +6179,6 @@ class _TopUpSheetState extends State<TopUpSheet> {
       ),
     );
   }
-
 
   Widget perkLine(String text) => Padding(
         padding: const EdgeInsets.only(top: 5),
@@ -6140,28 +6226,52 @@ class _TopUpSheetState extends State<TopUpSheet> {
         ),
       );
 
-  Widget perksSection() => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('مميزات التاجر',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          perkBox(1, 'باقة 350 نقطة', const [
+  /// مميزات التاجر: تنبني من الباقات الفعلية (النقاط والمدة تتغير من لوحة الإدارة).
+  Widget perksSection(List<Json> list) {
+    String titleFor(int tier) {
+      final pks = list.where((p) => num0(p, 'merchant_tier') == tier);
+      return pks
+          .map((p) =>
+              'باقة ${fmtNum(num0(p, 'points'))} نقطة • لمدة ${merchantDaysText(p['duration_days'] as int?)}')
+          .join('\n');
+    }
+
+    final has1 = list.any((p) => num0(p, 'merchant_tier') == 1);
+    final has2 = list.any((p) => num0(p, 'merchant_tier') == 2);
+    if (!has1 && !has2) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('مميزات التاجر',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        if (has1)
+          perkBox(1, titleFor(1), const [
             'إطار ذهبي حول صورة حسابك',
             'شارة "تاجر" موثّقة بجنب اسمك',
             'الشارة والإطار يظهرون بصفحة إعلاناتك وبالمحادثات',
           ]),
-          perkBox(2, 'باقة 1,500 نقطة', const [
+        if (has2)
+          perkBox(2, titleFor(2), const [
             'كل مميزات التاجر',
             'إطار ملكي متدرّج مع تاج فوق صورتك',
             'شارة "تاجر VIP" مميزة',
             'اسمك بلون ذهبي مميز',
           ]),
-        ],
-      );
+        const Padding(
+          padding: EdgeInsets.only(bottom: 8),
+          child: Text(
+            'المميزات تشتغل من أول يوم لحد انتهاء المدة، وبعدها تختفي لحد ما تشحن من جديد.',
+            style: TextStyle(fontSize: 12, color: Colors.black54, height: 1.4),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final list = packages;
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -6195,15 +6305,23 @@ class _TopUpSheetState extends State<TopUpSheet> {
               const Text('أسعار النقاط',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
-              for (final pts in kTopUpPoints) priceRow(pts),
-              const SizedBox(height: 4),
-              perksSection(),
+              if (list == null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (list.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('لا توجد باقات متاحة حالياً',
+                      style: TextStyle(color: Colors.black54)),
+                )
+              else ...[
+                for (var i = 0; i < list.length; i++) packageRow(list[i], i),
+                const SizedBox(height: 4),
+                perksSection(list),
+              ],
               const SizedBox(height: 2),
-              mat.Text(
-                'كل نقطة = ${fmtNum(kPointValueIQD)} دينار عراقي',
-                style: const TextStyle(fontSize: 12, color: Colors.black54),
-              ),
-              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 height: 52,
