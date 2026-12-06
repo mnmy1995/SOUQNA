@@ -2303,6 +2303,13 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                     TextField(
                       controller: pass,
                       obscureText: hide,
+                      keyboardType: TextInputType.visiblePassword,
+                      textDirection: TextDirection.ltr,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[\x21-\x7E]')),
+                      ],
                       onSubmitted: (_) => busy ? null : submit(),
                       decoration: deco(
                         'كلمة المرور',
@@ -2316,7 +2323,16 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        'كلمة المرور: أحرف إنكليزية وأرقام فقط',
+                        style: const TextStyle(
+                            fontSize: 12, color: Colors.black45),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     Opacity(
                       opacity: busy ? 0.7 : 1,
                       child: Container(
@@ -8156,19 +8172,6 @@ class AboutScreen extends StatelessWidget {
                     'ارفع إعلانك للمقدمة بنقاط المحفظة ليوصل لناس أكثر.'),
                 feature(Icons.support_agent, 'دعم فني',
                     'عن طريق تذاكر الدعم نرد عليك ونحل مشكلتك.'),
-                const SizedBox(height: 10),
-                Center(
-                  child: TextButton(
-                    onPressed: () => showLicensePage(
-                      context: context,
-                      applicationName: 'سوقنا',
-                      applicationVersion: '1.0.0',
-                    ),
-                    child: Text('تراخيص المكتبات المفتوحة',
-                        style: const TextStyle(
-                            fontSize: 12.5, color: Colors.black45)),
-                  ),
-                ),
               ],
             ),
           ),
