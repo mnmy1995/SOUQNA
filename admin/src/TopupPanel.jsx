@@ -17,6 +17,23 @@ export default function TopupPanel({db,say}){
  },[db]);
  useEffect(()=>{load()},[load]);
 
+ const[wa,setWa]=useState(''),[waBusy,setWaBusy]=useState(false);
+ useEffect(()=>{(async()=>{
+  const{data}=await db.from('app_settings').select('value').eq('key','topup_whatsapp').maybeSingle();
+  if(data)setWa(data.value||'');
+ })()},[db]);
+ async function saveWa(){
+  let d=wa.replace(/\D/g,'');
+  if(d.startsWith('00'))d=d.slice(2);
+  if(d.startsWith('0'))d='964'+d.slice(1);
+  if(d.length<11||d.length>15){say('رقم الواتساب غير صحيح (مثال 07718561697)',true);return}
+  setWaBusy(true);
+  const{error}=await db.from('app_settings').upsert({key:'topup_whatsapp',value:wa.trim(),updated_at:new Date().toISOString()});
+  setWaBusy(false);
+  if(error){say(error.message+' — تأكد إنك شغّلت ملف 007 بـ SQL Editor',true);return}
+  say('تم حفظ رقم الواتساب');
+ }
+
  const val=(p,k)=>edits[p.id]&&k in edits[p.id]?edits[p.id][k]:p[k];
  const setField=(p,k,v)=>setEdits(e=>({...e,[p.id]:{...(e[p.id]||{}),[k]:v}}));
 
@@ -70,6 +87,12 @@ export default function TopupPanel({db,say}){
  </div>;
 
  return <section>
+  <article className="card"><b>رقم واتساب شحن النقاط</b>
+   <p className="muted">هذا الرقم يظهر للمستخدمين بنافذة الشحن، ويفتح عليه واتساب. التغيير يطبّق فوراً بدون تحديث التطبيق.</p>
+   <input inputMode="tel" dir="ltr" value={wa} onChange={e=>setWa(e.target.value)} placeholder="07718561697"/>
+   <button disabled={waBusy} onClick={saveWa}>{waBusy?'...':'حفظ الرقم'}</button>
+  </article>
+
   <article className="card"><b>شحن نقاط لمستخدم</b>
    <p className="muted">بعد ما يدفع بواتساب: اكتب رقم الـ ID مالته واختر الباقة. تنضاف النقاط وتتفعل مميزات التاجر أوتوماتيك للمدة المحددة، وتختفي لحالها بعد انتهائها.</p>
    <input inputMode="numeric" value={pid} onChange={e=>setPid(e.target.value)} placeholder="رقم ID المستخدم (مثال 94945)"/>
