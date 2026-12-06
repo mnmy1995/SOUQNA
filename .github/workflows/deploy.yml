@@ -30,6 +30,7 @@ jobs:
           flutter create . --platforms=web --project-name souqna
           cp ../branding/favicon.png web/favicon.png
           cp ../branding/Icon-*.png web/icons/
+          cp ../branding/privacy.html web/privacy.html
           flutter pub get
           flutter build web --release --base-href /SOUQNA/ \
             --dart-define=SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL }} \
