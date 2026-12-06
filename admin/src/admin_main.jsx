@@ -3,11 +3,12 @@ import{createRoot}from'react-dom/client';
 import{createClient}from'@supabase/supabase-js';
 import'./style.css';
 import NotifyPanel from'./NotifyPanel.jsx';
+import TopupPanel from'./TopupPanel.jsx';
 
 const url=import.meta.env.VITE_SUPABASE_URL,key=import.meta.env.VITE_SUPABASE_ANON_KEY;
 const db=url&&key?createClient(url,key):null;
 
-const TABS=[['home','الرئيسية'],['ads','الإعلانات'],['reports','البلاغات'],['users','المستخدمون'],['support','الدعم'],['donations','التبرعات'],['notify','الإشعارات'],['banners','البانرات']];
+const TABS=[['home','الرئيسية'],['ads','الإعلانات'],['reports','البلاغات'],['users','المستخدمون'],['topup','شحن النقاط'],['support','الدعم'],['donations','التبرعات'],['notify','الإشعارات'],['banners','البانرات']];
 const POINT_IQD=100; // قيمة النقطة بالدينار (نفس kPointValueIQD بالتطبيق)
 const ST={pending:'قيد المراجعة',active:'منشور',rejected:'مرفوض',hidden:'مخفي',removed:'محذوف',sold:'مباع',draft:'مسودة',
  open:'جديد',reviewing:'قيد المعالجة',resolved:'تمت المعالجة',dismissed:'مهمل',suspended:'موقوف',deleted:'محذوف'};
@@ -130,7 +131,7 @@ function App(){
     const cnt={};data.forEach(r=>{const t=target(r);if(t)cnt[t]=(cnt[t]||0)+1});
     setExtra({ads,pm,cnt,target});setRows(data);
    }else if(tab==='users'){
-    const{data,error}=await db.from('profiles').select('id,public_id,display_name,phone,account_status,suspended_reason,created_at,merchant_tier').order('created_at',{ascending:false}).limit(1000);
+    const{data,error}=await db.from('profiles').select('id,public_id,display_name,phone,account_status,suspended_reason,created_at,merchant_tier,merchant_until').order('created_at',{ascending:false}).limit(1000);
     if(error)throw error;
     const{data:pts}=await db.from('user_points').select('user_id,balance');const bal={};(pts||[]).forEach(p=>{bal[p.user_id]=p.balance});
     const{data:rp}=await db.from('reports').select('ad_id,reported_user_id');
@@ -202,8 +203,10 @@ function App(){
    onConfirm:v=>{const n=Number(v);if(!n){say('رقم غير صالح',true);return}return rpc('admin_add_points',{p_user:u.id,p_amount:n},'تم تحديث النقاط',()=>load())}});
  }
  function setTier(u){
-  askModal({title:'مستوى التاجر: '+who(u),text:'اكتب 0 = عادي ، 1 = تاجر (350 نقطة) ، 2 = تاجر VIP (1500 نقطة)',field:'0 أو 1 أو 2',required:true,confirm:'حفظ',initial:String(u.merchant_tier||0),
-   onConfirm:v=>{const t=Number(v);if(![0,1,2].includes(t)){say('اكتب 0 أو 1 أو 2',true);return}return rpc('admin_set_merchant_tier',{p_user:u.id,p_tier:t},'تم تحديث مستوى التاجر',()=>load())}});
+  askModal({title:'مميزات التاجر: '+who(u),text:'اكتب المستوى ثم عدد الأيام. أمثلة: 1 30 (تاجر شهر) ، 2 180 (VIP ستة أشهر) ، 0 لإلغاء المميزات. بدون أيام = بدون انتهاء',field:'مثال: 2 180',required:true,confirm:'حفظ',initial:'1 30',
+   onConfirm:v=>{const[a,b]=v.trim().split(/\s+/);const t=Number(a),d=b?Number(b):null;
+    if(![0,1,2].includes(t)||(d!==null&&!(d>0))){say('اكتب مثلاً: 2 180',true);return}
+    return rpc('admin_set_merchant_tier',{p_user:u.id,p_tier:t,p_days:d},'تم تحديث مميزات التاجر',()=>load())}});
  }
  async function uploadBanner(e){
   const f=e.target.files&&e.target.files[0];e.target.value='';
@@ -302,7 +305,7 @@ function App(){
   </div>}
   {(tab==='support'||tab==='donations')&&<div className="tools"><input className="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="ابحث بالاسم أو الرقم"/></div>}
   {loading&&<p className="muted">جاري التحميل...</p>}
-  {!loading&&tab!=='home'&&tab!=='notify'&&!(tab==='support'&&thread)&&view.list.length===0&&<p className="empty">لا توجد نتائج</p>}
+  {!loading&&tab!=='home'&&tab!=='notify'&&tab!=='topup'&&!(tab==='support'&&thread)&&view.list.length===0&&<p className="empty">لا توجد نتائج</p>}
 
   {tab==='banners'&&<section>
    <article className="card"><b>صور السلايدر بالصفحة الرئيسية</b>
@@ -334,6 +337,7 @@ function App(){
     </article>)}
    </section>})()}
 
+  {tab==='topup'&&<TopupPanel db={db} say={say}/>}
   {tab==='notify'&&<NotifyPanel db={db} setMsg={t=>t&&say(t)}/>}
 
   {tab==='ads'&&<section>{view.list.map(a=>{const s=A[a.seller_id];return <article key={a.id} className="card">
@@ -373,7 +377,7 @@ function App(){
   {tab==='users'&&<div className="tools"><input className="search" value={pid} onChange={e=>setPid(e.target.value)} placeholder="رقم الـ ID" inputMode="numeric" dir="ltr"/><input className="search" value={ppts} onChange={e=>setPpts(e.target.value)} placeholder="عدد النقاط" inputMode="numeric" dir="ltr"/><button onClick={addPointsById}>إضافة نقاط بالـ ID</button></div>}
   {tab==='users'&&<section>{view.list.map(u=>{const isAdm=(extra.adm||new Set()).has(u.id),n=(extra.cnt||{})[u.id]||0;return <article key={u.id} className="card">
    <div className="line"><b>{who(u)}</b><Badge s={u.account_status}/></div>
-   <div className="meta"><span dir="ltr">ID: {u.public_id}</span>{u.phone&&<span dir="ltr">{u.phone}</span>}<span>انضم: {fmt(u.created_at)}</span><span>النقاط: {(extra.bal||{})[u.id]||0}</span>{n>0&&<span className="warnTag">⚠ {n} بلاغ</span>}{isAdm&&<span className="tag">مدير</span>}{u.merchant_tier>0&&<span className="tag">{u.merchant_tier>1?'تاجر VIP':'تاجر'}</span>}</div>
+   <div className="meta"><span dir="ltr">ID: {u.public_id}</span>{u.phone&&<span dir="ltr">{u.phone}</span>}<span>انضم: {fmt(u.created_at)}</span><span>النقاط: {(extra.bal||{})[u.id]||0}</span>{n>0&&<span className="warnTag">⚠ {n} بلاغ</span>}{isAdm&&<span className="tag">مدير</span>}{u.merchant_tier>0&&(!u.merchant_until||new Date(u.merchant_until)>new Date()?<span className="tag">{u.merchant_tier>1?'تاجر VIP':'تاجر'}{u.merchant_until&&' حتى '+new Date(u.merchant_until).toLocaleDateString('ar-IQ')}</span>:<span className="warnTag">انتهت مميزات التاجر</span>)}</div>
    {u.suspended_reason&&u.account_status==='suspended'&&<div className="note">سبب الإيقاف: {u.suspended_reason}</div>}
    <div className="actions">
     {!isAdm&&u.account_status==='active'&&<button className="danger" onClick={()=>setUserStatus(u,'suspended')}>إيقاف</button>}
