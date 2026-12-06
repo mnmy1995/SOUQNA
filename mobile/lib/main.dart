@@ -358,6 +358,9 @@ const Map<String, String> _en = {
   'تبرع للتطبيق': 'Donate to the app',
   'ادعم سوقنا': 'Support Souqna',
   'شحن المحفظة': 'Top up wallet',
+  'شحن النقاط': 'Top up points',
+  'أسعار النقاط': 'Points prices',
+  'اطلب الشحن عبر واتساب': 'Order via WhatsApp',
   'ابحث في قسم': 'Search in',
   'لا توجد نتائج مطابقة لبحثك': 'No results match your search',
   'حذف الحساب': 'Delete account',
@@ -5410,7 +5413,9 @@ class _PointsWalletCardState extends State<PointsWalletCard> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => DonateSheet(points: points ?? 0, topUp: topUp),
+      builder: (_) => topUp
+          ? const TopUpSheet()
+          : DonateSheet(points: points ?? 0, topUp: false),
     );
     if (changed == true) await load();
   }
@@ -5593,7 +5598,7 @@ class _PointsWalletCardState extends State<PointsWalletCard> {
               icon: const Icon(Icons.account_balance_wallet_rounded,
                   color: Color(0xFFEC4899), size: 22),
               label: const Text(
-                'شحن المحفظة',
+                'شحن النقاط',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -5659,52 +5664,16 @@ class DonateSheet extends StatefulWidget {
 }
 
 class _DonateSheetState extends State<DonateSheet> {
-  bool byCard = false;
   bool busy = false;
   final pointsCtl = TextEditingController();
-  final amountCtl = TextEditingController();
-  final numberCtl = TextEditingController();
-  final nameCtl = TextEditingController();
-  final expiryCtl = TextEditingController();
-  final cvvCtl = TextEditingController();
 
   @override
   void dispose() {
     pointsCtl.dispose();
-    amountCtl.dispose();
-    numberCtl.dispose();
-    nameCtl.dispose();
-    expiryCtl.dispose();
-    cvvCtl.dispose();
     super.dispose();
   }
 
   int get pointsValue => int.tryParse(normalizeDigits(pointsCtl.text)) ?? 0;
-
-  bool luhnOk(String digits) {
-    var sum = 0;
-    var alt = false;
-    for (var i = digits.length - 1; i >= 0; i--) {
-      var d = int.parse(digits[i]);
-      if (alt) {
-        d *= 2;
-        if (d > 9) d -= 9;
-      }
-      sum += d;
-      alt = !alt;
-    }
-    return sum % 10 == 0;
-  }
-
-  bool expiryOk(String v) {
-    final m = RegExp(r'^(\d{2})/(\d{2})$').firstMatch(v);
-    if (m == null) return false;
-    final mm = int.parse(m.group(1)!);
-    final yy = 2000 + int.parse(m.group(2)!);
-    if (mm < 1 || mm > 12) return false;
-    final now = DateTime.now();
-    return yy > now.year || (yy == now.year && mm >= now.month);
-  }
 
   Future<void> submitPoints() async {
     final n = pointsValue;
@@ -5723,141 +5692,6 @@ class _DonateSheetState extends State<DonateSheet> {
       }
     }
   }
-
-  Future<void> submitCard() async {
-    final amount = int.tryParse(normalizeDigits(amountCtl.text)) ?? 0;
-    final digits = normalizeDigits(numberCtl.text).replaceAll(RegExp(r'\D'), '');
-    final expiry = normalizeDigits(expiryCtl.text).trim();
-    final cvv = normalizeDigits(cvvCtl.text).trim();
-    if (amount <= 0) return snack(context, 'أدخل المبلغ');
-    if (widget.topUp && !kSkipLogin) {
-      if (amount < 5000 || amount % kPointValueIQD != 0) {
-        return snack(context, 'أقل مبلغ 5,000 دينار');
-      }
-      setState(() => busy = true);
-      try {
-        await Repo.topUpByCard(amount);
-        if (!mounted) return;
-        Navigator.pop(context, true);
-        snack(context, 'تم شحن المحفظة');
-      } catch (e) {
-        if (!mounted) return;
-        setState(() => busy = false);
-        snack(
-            context,
-            '$e'.contains('PAYMENT_PENDING')
-                ? 'لم يصل تأكيد الدفع بعد، سيُضاف الرصيد تلقائياً عند نجاحه'
-                : 'تعذر إتمام الدفع، حاول مرة أخرى');
-      }
-      return;
-    }
-    if (digits.length != 16 || !luhnOk(digits)) {
-      return snack(context, 'رقم البطاقة غير صحيح');
-    }
-    if (nameCtl.text.trim().isEmpty) {
-      return snack(context, 'أدخل اسم حامل البطاقة');
-    }
-    if (!expiryOk(expiry)) return snack(context, 'تاريخ الانتهاء غير صحيح');
-    if (cvv.length != 3) return snack(context, 'رمز CVV غير صحيح');
-    setState(() => busy = true);
-    try {
-      if (widget.topUp) {
-        await Repo.topUpByCard(amount);
-      } else {
-        await Repo.donateByCard(amount);
-      }
-      if (!mounted) return;
-      Navigator.pop(context, true);
-      snack(context, widget.topUp ? 'تم شحن المحفظة' : 'شكراً لتبرعك!');
-    } catch (_) {
-      if (mounted) {
-        setState(() => busy = false);
-        snack(context,
-            'الدفع بالبطاقة غير مفعّل بعد، سيتم ربط بوابة الدفع قريباً');
-      }
-    }
-  }
-
-  Widget modeButton(String label, IconData icon, bool selected, VoidCallback f) =>
-      Expanded(
-        child: GestureDetector(
-          onTap: busy ? null : f,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              gradient: selected
-                  ? const LinearGradient(
-                      colors: [Color(0xFF4F46E5), Color(0xFF8B5CF6)])
-                  : null,
-              color: selected ? null : const Color(0xFFF1F1F5),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon,
-                    size: 20, color: selected ? Colors.white : Colors.black54),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: selected ? Colors.white : Colors.black87,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-  Widget amountChip(int v, String words) => Material(
-        color: primarySoft,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () {
-            amountCtl.text = '$v';
-            setState(() {});
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                mat.Text(
-                  fmtNum(v),
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w800, color: primaryDark),
-                ),
-                Text(
-                  words,
-                  style: const TextStyle(fontSize: 11, color: Colors.black54),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-  Widget chip(String label, VoidCallback onTap) => ActionChip(
-        label: mat.Text(label),
-        onPressed: onTap,
-        backgroundColor: primarySoft,
-        side: BorderSide.none,
-      );
-
-  InputDecoration deco(String label, {String? suffix}) => InputDecoration(
-        labelText: tt(context, label),
-        suffixText: suffix == null ? null : tt(context, suffix),
-        filled: true,
-        fillColor: const Color(0xFFF6F5FB),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide.none,
-        ),
-      );
 
   Widget pointsForm() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -5899,129 +5733,6 @@ class _DonateSheetState extends State<DonateSheet> {
         ],
       );
 
-  Widget cardForm() => Column(
-        children: [
-          TextField(
-            controller: amountCtl,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            onChanged: (_) => setState(() {}),
-            decoration: deco('المبلغ بالدينار', suffix: 'دينار عراقي'),
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Wrap(
-              spacing: 8,
-              children: [
-                for (final e in kTopUpAmounts.entries)
-                  amountChip(e.key, e.value),
-              ],
-            ),
-          ),
-          if (widget.topUp) ...[
-            const SizedBox(height: 6),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('ستحصل على',
-                      style: TextStyle(color: Colors.black54)),
-                  const SizedBox(width: 6),
-                  mat.Text(
-                    fmtNum(((int.tryParse(normalizeDigits(amountCtl.text)) ?? 0) /
-                            kPointValueIQD)
-                        .floor()),
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800, color: primary),
-                  ),
-                  const SizedBox(width: 5),
-                  const Text('نقطة', style: TextStyle(color: Colors.black54)),
-                ],
-              ),
-            ),
-          ],
-          if (!(widget.topUp && !kSkipLogin)) ...[
-          const SizedBox(height: 10),
-          TextField(
-            controller: numberCtl,
-            keyboardType: TextInputType.number,
-            textDirection: TextDirection.ltr,
-            maxLength: 19,
-            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]'))],
-            decoration: deco('رقم البطاقة').copyWith(counterText: ''),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: nameCtl,
-            textCapitalization: TextCapitalization.characters,
-            decoration: deco('اسم حامل البطاقة'),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: expiryCtl,
-                  keyboardType: TextInputType.number,
-                  textDirection: TextDirection.ltr,
-                  maxLength: 5,
-                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9/]'))],
-                  decoration: deco('تاريخ الانتهاء (MM/YY)')
-                      .copyWith(counterText: ''),
-                ),
-              ),
-              const SizedBox(width: 10),
-              SizedBox(
-                width: 110,
-                child: TextField(
-                  controller: cvvCtl,
-                  keyboardType: TextInputType.number,
-                  textDirection: TextDirection.ltr,
-                  obscureText: true,
-                  maxLength: 3,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: deco('CVV').copyWith(counterText: ''),
-                ),
-              ),
-            ],
-          ),
-          ] else const Padding(
-            padding: EdgeInsets.only(top: 12),
-            child: Row(children: [
-              Icon(Icons.credit_card_rounded, size: 18, color: primary),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text('ستنتقل لصفحة الدفع الآمنة: Mastercard أو Google Pay',
-                    style: TextStyle(fontSize: 13, color: Colors.black87)),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 8),
-          if (kSkipLogin && widget.topUp)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 6),
-              child: Row(
-                children: [
-                  Icon(Icons.science_outlined, size: 15, color: accent),
-                  SizedBox(width: 6),
-                  Text('وضع تجريبي: ما يتم سحب أي مبلغ فعلي',
-                      style: TextStyle(fontSize: 12, color: accent)),
-                ],
-              ),
-            ),
-          Row(
-            children: const [
-              Icon(Icons.lock_outline_rounded, size: 15, color: Colors.black45),
-              SizedBox(width: 6),
-              Text('بياناتك ما تنحفظ بالتطبيق',
-                  style: TextStyle(fontSize: 12, color: Colors.black45)),
-            ],
-          ),
-        ],
-      );
-
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -6051,32 +5762,18 @@ class _DonateSheetState extends State<DonateSheet> {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  widget.topUp ? 'شحن المحفظة' : 'ادعم سوقنا',
+                  'ادعم سوقنا',
                   style: const TextStyle(
                       fontSize: 20, fontWeight: FontWeight.w900),
                 ),
                 const SizedBox(height: 14),
-                if (!widget.topUp) ...[
-                  Row(
-                    children: [
-                      modeButton('بنقاط التطبيق', Icons.stars_rounded, !byCard,
-                          () => setState(() => byCard = false)),
-                      const SizedBox(width: 10),
-                      modeButton('بالماستر كارد', Icons.credit_card_rounded,
-                          byCard, () => setState(() => byCard = true)),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                (byCard || widget.topUp) ? cardForm() : pointsForm(),
+                pointsForm(),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
                   height: 52,
                   child: FilledButton(
-                    onPressed: busy
-                        ? null
-                        : ((byCard || widget.topUp) ? submitCard : submitPoints),
+                    onPressed: busy ? null : submitPoints,
                     style: FilledButton.styleFrom(
                       backgroundColor: primary,
                       shape: RoundedRectangleBorder(
@@ -6091,7 +5788,7 @@ class _DonateSheetState extends State<DonateSheet> {
                                 strokeWidth: 2.5, color: Colors.white),
                           )
                         : Text(
-                            widget.topUp ? 'تأكيد الشحن' : 'تأكيد التبرع',
+                            'تأكيد التبرع',
                             style: const TextStyle(
                                 fontSize: 16, fontWeight: FontWeight.w800),
                           ),
@@ -6099,6 +5796,152 @@ class _DonateSheetState extends State<DonateSheet> {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+// ───────────────────────── شحن النقاط عبر واتساب ─────────────────────────
+
+/// رقم واتساب الخاص بشحن النقاط (بالصيغة الدولية بدون + أو أصفار).
+const String kTopUpWhatsApp = '9647718561697';
+const String kTopUpWhatsAppDisplay = '07718561697';
+
+/// نافذة شحن النقاط: قائمة أسعار ثم فتح واتساب مع رسالة جاهزة.
+class TopUpSheet extends StatefulWidget {
+  const TopUpSheet({super.key});
+
+  @override
+  State<TopUpSheet> createState() => _TopUpSheetState();
+}
+
+class _TopUpSheetState extends State<TopUpSheet> {
+  int? selected;
+
+  Future<void> openWhatsApp() async {
+    final amount = selected;
+    final msg = amount == null
+        ? 'مرحباً، أريد شحن نقاط في تطبيق سوقنا.'
+        : 'مرحباً، أريد شحن ${fmtNum(amount ~/ kPointValueIQD)} نقطة '
+            '(${fmtNum(amount)} دينار) في تطبيق سوقنا.';
+    final uri = Uri.parse(
+        'https://wa.me/$kTopUpWhatsApp?text=${Uri.encodeComponent(msg)}');
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) snack(context, 'تعذر فتح واتساب');
+  }
+
+  Widget priceRow(int iqd, String words) {
+    final isSel = selected == iqd;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: isSel ? const Color(0xFFE0E7FF) : const Color(0xFFF5F3FF),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => setState(() => selected = iqd),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                  color: isSel ? primary : Colors.transparent, width: 1.5),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                    isSel
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_off_rounded,
+                    color: primary,
+                    size: 20),
+                const SizedBox(width: 10),
+                mat.Text(fmtNum(iqd ~/ kPointValueIQD),
+                    style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: primary)),
+                const SizedBox(width: 5),
+                const Text('نقطة',
+                    style: TextStyle(color: Colors.black54)),
+                const Spacer(),
+                mat.Text(fmtNum(iqd),
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w800)),
+                const SizedBox(width: 5),
+                const Text('دينار', style: TextStyle(color: Colors.black54)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.black12,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text('شحن النقاط',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 4),
+              const Text('اختر الباقة ثم اضغط للتواصل عبر واتساب',
+                  style: TextStyle(color: Colors.black54, fontSize: 13)),
+              const SizedBox(height: 14),
+              const Text('أسعار النقاط',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              for (final e in kTopUpAmounts.entries) priceRow(e.key, e.value),
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton.icon(
+                  onPressed: openWhatsApp,
+                  icon: const Icon(Icons.chat_rounded),
+                  label: const Text('اطلب الشحن عبر واتساب',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF25D366),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Center(
+                child: mat.Text(kTopUpWhatsAppDisplay,
+                    textDirection: TextDirection.ltr,
+                    style: const TextStyle(color: Colors.black45, fontSize: 12)),
+              ),
+            ],
           ),
         ),
       ),
@@ -6654,7 +6497,7 @@ class _PromoteSheetState extends State<PromoteSheet> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => DonateSheet(points: points, topUp: true),
+      builder: (_) => const TopUpSheet(),
     );
     if (changed == true) {
       final p = await Repo.points();
@@ -6814,7 +6657,7 @@ class _PromoteSheetState extends State<PromoteSheet> {
                 child: OutlinedButton.icon(
                   onPressed: busy ? null : topUp,
                   icon: const Icon(Icons.account_balance_wallet_rounded),
-                  label: const Text('شحن المحفظة'),
+                  label: const Text('شحن النقاط'),
                 ),
               ),
               const SizedBox(height: 10),
