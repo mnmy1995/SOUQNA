@@ -93,6 +93,17 @@ jobs:
           print('patched', p)
           PY
 
+      - name: Disable lint vital checks (known lint bug in plugins)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/no-lint.gradle <<'GRADLE'
+          allprojects {
+            tasks.configureEach { t ->
+              if (t.name.startsWith('lintVital')) { t.enabled = false }
+            }
+          }
+          GRADLE
+
       - name: Build AAB
         working-directory: mobile
         env:
